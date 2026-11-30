@@ -1,0 +1,22 @@
+{
+  "name": "memory-card-backend",
+  "version": "1.0.0",
+  "description": "记忆卡片（翻牌配对）网页小游戏后端服务",
+  "type": "module",
+  "main": "dist/src/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test dist/test/app.test.js",
+    "start": "node dist/src/main.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "fastify": "^4.28.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "typescript": "^5.5.4"
+  }
+}
