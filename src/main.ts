@@ -2,6 +2,9 @@
 
 import Fastify, { FastifyInstance } from 'fastify';
 import { randomUUID } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { InMemoryDatabase } from './db.js';
 import {
   buildCards,
@@ -193,7 +196,48 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
     return reply.send({ difficulty: query.difficulty, entries });
   });
 
+  registerStatic(app);
+
   return app;
+}
+
+// 内置前端页面：根路径返回游戏页面，其余静态资源从 public/ 读取
+// 编译后 dist/src/main.js 的目录为 dist/src/，public/ 与 dist/ 同级
+const __dirname = dirname(fileURLToPath(import.meta.url));
+function resolvePublicDir(): string {
+  // 运行产物在 dist/src/，则 public 在 ../public（即 dist/public 不存在时回退到仓库根 public）
+  const candidates = [
+    join(__dirname, '..', 'public'),      // dist/src/.. = dist/，dist/public（构建时不会生成）
+    join(__dirname, '..', '..', 'public'), // dist/src/../.. = 仓库根，public/
+  ];
+  for (const p of candidates) {
+    if (existsSync(join(p, 'index.html'))) return p;
+  }
+  return candidates[0];
+}
+const PUBLIC_DIR = resolvePublicDir();
+const INDEX_HTML = readFileSync(join(PUBLIC_DIR, 'index.html'), 'utf-8');
+
+function registerStatic(app: FastifyInstance): void {
+  // 根路径：前端页面（同源部署，前端以相对路径调用本服务 API）
+  app.get('/', async (_req, reply) => {
+    return reply.type('text/html; charset=utf-8').send(INDEX_HTML);
+  });
+
+  // 其余静态资源（如 /app.js、/style.css），带路径穿越防护
+  app.get('/*', async (req, reply) => {
+    const url = req.url.split('?')[0];
+    const rel = url === '/' ? 'index.html' : url.replace(/^\/+/, '');
+    const filePath = join(PUBLIC_DIR, rel);
+    if (!filePath.startsWith(PUBLIC_DIR) || !existsSync(filePath)) {
+      return reply.status(404).send({ error: 'NOT_FOUND', requestId: req.headers['x-request-id'] });
+    }
+    const mime = rel.endsWith('.html') ? 'text/html; charset=utf-8'
+      : rel.endsWith('.css') ? 'text/css; charset=utf-8'
+      : rel.endsWith('.js') ? 'text/javascript; charset=utf-8'
+      : 'application/octet-stream';
+    return reply.type(mime).send(readFileSync(filePath));
+  });
 }
 
 // 直接运行时的启动入口

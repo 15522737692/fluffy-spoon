@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>记忆卡片 · 翻牌配对</title>
+  <style>
+    :root {
+      --bg: #f4f6fb;
+      --card: #ffffff;
+      --ink: #1f2430;
+      --muted: #6b7280;
+      --accent: #4f6ef7;
+      --accent-ink: #ffffff;
+      --matched: #22c55e;
+      --shadow: 0 1px 3px rgba(16, 24, 40, .08), 0 1px 2px rgba(16, 24, 40, .06);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.5;
+    }
+    .wrap { max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; }
+    header h1 { font-size: 22px; margin: 0 0 4px; }
+    header p { color: var(--muted); margin: 0 0 20px; font-size: 14px; }
+    .panel {
+      background: var(--card);
+      border-radius: 12px;
+      padding: 16px;
+      box-shadow: var(--shadow);
+      margin-bottom: 16px;
+    }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .row label { font-size: 13px; color: var(--muted); }
+    button {
+      border: none; cursor: pointer; font-size: 14px; padding: 8px 14px;
+      border-radius: 8px; background: var(--accent); color: var(--accent-ink);
+      transition: opacity .15s;
+    }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    button.ghost { background: #eef1f8; color: var(--ink); }
+    .diff { display: flex; gap: 8px; }
+    .diff button { background: #eef1f8; color: var(--ink); flex: 1; }
+    .diff button.active { background: var(--accent); color: #fff; }
+    .stats { display: flex; gap: 16px; flex-wrap: wrap; margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+    .stats b { color: var(--ink); font-size: 16px; }
+    .grid { display: grid; gap: 10px; justify-content: center; margin-top: 8px; }
+    .card {
+      width: 86px; height: 86px; border-radius: 10px; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 26px; font-weight: 700; user-select: none;
+      transition: transform .15s, background .15s, color .15s;
+      box-shadow: var(--shadow);
+    }
+    .card.back { background: #dfe5f2; color: transparent; }
+    .card.back:hover { transform: translateY(-2px); }
+    .card.up { background: #fff; color: var(--ink); border: 1px solid #e5e7eb; }
+    .card.matched { background: var(--matched); color: #fff; cursor: default; }
+    .hint { color: var(--muted); font-size: 13px; margin-top: 8px; }
+    .toast {
+      position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+      background: #111827; color: #fff; padding: 10px 18px; border-radius: 8px;
+      font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s;
+    }
+    .toast.show { opacity: 1; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #eef0f4; }
+    th { color: var(--muted); font-weight: 600; }
+    .empty { color: var(--muted); font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>记忆卡片 · 翻牌配对</h1>
+      <p>Fastify + TypeScript 后端服务内置的可玩前端（同源部署，单服务运行）。</p>
+    </header>
+
+    <div class="panel">
+      <div class="row">
+        <label>难度：</label>
+        <div class="diff" id="diffButtons">
+          <button data-diff="easy" class="active">简单 (6对)</button>
+          <button data-diff="medium">中等 (8对)</button>
+          <button data-diff="hard">困难 (12对)</button>
+        </div>
+        <button id="newGame">开始新游戏</button>
+      </div>
+      <div class="stats" id="stats">
+        <div>状态 <b id="stStatus">—</b></div>
+        <div>步数 <b id="stMoves">0</b></div>
+        <div>用时 <b id="stTime">0.0s</b></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="grid" id="board"></div>
+      <div class="hint" id="hint">点击「开始新游戏」创建牌局，再翻开卡片配对。</div>
+    </div>
+
+    <div class="panel">
+      <h3 style="margin:0 0 8px;font-size:15px">排行榜（当前难度）</h3>
+      <div id="leaderboard"><div class="empty">加载中…</div></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    // 同源部署：直接相对路径调用本服务的 API
+    const EMOJI = ['🍎','🍌','🍇','🍊','🍓','🍉','🍒','🥝','🍍','🥥','🍋','🍑'];
+    let state = { gameId: null, difficulty: 'easy', cards: [], moves: 0, status: null, timer: null, startAt: 0 };
+
+    const $ = (id) => document.getElementById(id);
+    function toast(msg) {
+      const t = $('toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => t.classList.remove('show'), 2000);
+    }
+
+    function emojiFor(value, index) {
+      const n = value ? parseInt(value.slice(1), 10) : index;
+      return EMOJI[n % EMOJI.length];
+    }
+
+    function renderBoard() {
+      const board = $('board');
+      board.style.gridTemplateColumns = `repeat(${Math.ceil(Math.sqrt(state.cards.length))}, 86px)`;
+      board.innerHTML = '';
+      state.cards.forEach((c, i) => {
+        const el = document.createElement('div');
+        el.className = 'card ' + (c.matched ? 'matched' : (c.faceUp ? 'up' : 'back'));
+        el.textContent = (c.faceUp || c.matched) ? emojiFor(c.value, i) : '';
+        el.onclick = () => flip(c.id);
+        board.appendChild(el);
+      });
+      $('stMoves').textContent = state.moves;
+      $('stStatus').textContent = state.status === 'completed' ? '已完成 🎉' : (state.status || '—');
+    }
+
+    function tick() {
+      const s = ((Date.now() - state.startAt) / 1000);
+      $('stTime').textContent = s.toFixed(1) + 's';
+    }
+
+    async function newGame() {
+      const res = await fetch('/api/v1/games', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ playerId: 'demo-' + Math.random().toString(36).slice(2, 8), difficulty: state.difficulty })
+      });
+      if (!res.ok) return toast('建局失败：' + res.status);
+      const g = await res.json();
+      state.gameId = g.gameId;
+      state.cards = g.cards;
+      state.moves = 0;
+      state.status = g.status;
+      state.startAt = Date.now();
+      clearInterval(state.timer);
+      state.timer = setInterval(tick, 100);
+      renderBoard();
+      $('hint').textContent = '翻两张卡，配对成功会保留，失败会翻回。';
+      toast('新牌局已创建');
+    }
+
+    async function flip(cardId) {
+      if (!state.gameId || state.status === 'completed') return;
+      const res = await fetch(`/api/v1/games/${state.gameId}/flip`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cardId })
+      });
+      if (!res.ok) {
+        const e = await res.json().catch(() => ({}));
+        return toast((e.error || '翻牌失败') + ' ' + res.status);
+      }
+      const r = await res.json();
+      state.cards = r.cards;
+      state.moves = r.moves;
+      state.status = r.status;
+      renderBoard();
+      if (r.gameCompleted) {
+        clearInterval(state.timer);
+        tick();
+        $('hint').textContent = '全部配对完成！正在结算…';
+        toast('完成！步数 ' + r.moves);
+        await complete();
+      }
+    }
+
+    async function complete() {
+      const res = await fetch(`/api/v1/games/${state.gameId}/complete`, { method: 'POST' });
+      if (res.ok) {
+        toast('已结算并计入排行榜');
+        loadLeaderboard();
+      }
+    }
+
+    async function loadLeaderboard() {
+      const res = await fetch(`/api/v1/leaderboard?difficulty=${state.difficulty}`);
+      if (!res.ok) { $('leaderboard').innerHTML = '<div class="empty">加载失败</div>'; return; }
+      const data = await res.json();
+      const box = $('leaderboard');
+      if (!data.entries || !data.entries.length) {
+        box.innerHTML = '<div class="empty">暂无成绩，玩一局吧。</div>';
+        return;
+      }
+      box.innerHTML = '<table><thead><tr><th>#</th><th>玩家</th><th>步数</th><th>用时</th><th>完成时间</th></tr></thead><tbody>' +
+        data.entries.map((e, i) => `<tr><td>${i + 1}</td><td>${e.playerId}</td><td>${e.moves}</td><td>${(e.durationMs / 1000).toFixed(1)}s</td><td>${new Date(e.completedAt).toLocaleTimeString('zh-CN')}</td></tr>`).join('') +
+        '</tbody></table>';
+    }
+
+    document.querySelectorAll('#diffButtons button').forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll('#diffButtons button').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.difficulty = btn.dataset.diff;
+        loadLeaderboard();
+      };
+    });
+
+    $('newGame').onclick = newGame;
+    loadLeaderboard();
+  </script>
+</body>
+</html>
