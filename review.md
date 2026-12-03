@@ -1,8 +1,8 @@
-# 独立评审报告 — 记忆卡片（翻牌配对）后端实现（第二轮）
+# 独立评审报告 — 西蒙说（Simon Says）专注力训练小游戏
 
-## 评审结论：PASS（附 1 项 MEDIUM 残留缺陷，非阻断）
+## 评审结论：PASS（附 1 项 MEDIUM 缺陷，非阻断）
 
-上一轮 REJECT 的两项 BLOCKER（默认配置下全请求挂起、限流触发二次发送崩溃）与 MEDIUM-3（结算非幂等）**均已真实修复并验证通过**；MEDIUM-4（`value` 泄露）的 `value` 字段泄露已消除，但**修复不彻底**——配对信息仍可通过 `cardId` 内嵌的 `value` 片段与建局响应回显的 `seed` 完全还原（详见 MEDIUM-1）。该残留属游戏完整度/防作弊加固问题，且设计文档对「刷分」明确标注「本期接受」，故不构成阻断，判 **PASS**，并如实列出缺陷与修复建议。
+`public/simon.html`、`src/main.ts`、`public/index.html`、`test/app.test.ts` 的改动经独立核验，构建、测试与路由冒烟均真实通过；AC-1~AC-12 所要求的能力在代码层均可追溯。发现 1 项 MEDIUM 缺陷（开始按钮无重入防护，双击可并发触发多路播放循环），属健壮性/交互完整度问题，不违反验收标准硬性要求，故不判 REJECT，判 **PASS**，缺陷与修复建议如下。
 
 ---
 
@@ -10,66 +10,50 @@
 
 | 项 | 结果 |
 |---|---|
-| 交付物存在性 | `src/`（6 文件）、`test/`、`package.json`、`tsconfig.json`、`package-lock.json`、`dist/`、`implementation.md`、`review.md` 均存在 |
+| 交付物 | `public/simon.html`（新增）、`src/main.ts`（+6）、`public/index.html`（+32）、`test/app.test.ts`（+33）均存在且内容与实现报告一致 |
 | `npm run build`（tsc 严格模式） | 通过，exit 0，无类型错误 |
-| `npm test` | **25/25 通过**（含回归-1~回归-5），0 失败 |
-| `node dist/src/main.js`（默认配置，PORT=3999）+ curl | 见下「smoke 实录」 |
+| `npm test` | **28/28 通过**（25 条既有记忆卡片测试 + 新增 T1/T2/T3），0 失败 |
+| 路由冒烟（`PORT=3999 node dist/src/main.js`） | `GET /simon` → 200，`GET /` → 200，`GET /healthz` → 200 |
 
-### smoke 实录（默认配置，限流开启）
+新增测试核对：
+- **T1** `/simon` 200 + `text/html` + 含「西蒙说」、≥4 个 `data-color`、`startBtn`、`score`/`bestScore`。
+- **T2** `/` 仍 200 且含「记忆卡片」与 `href="/simon"`（导航不破坏根页）。
+- **T3** `/simon` 不被通配 `/*` 吞掉；`/simon-nonexistent` 仍走通配返回 404（`NOT_FOUND`）。
 
-| 步骤 | 实测结果 |
-|---|---|
-| `GET /healthz` | **200**（上轮挂起缺陷已消除） |
-| `POST /api/v1/games`（easy, seed=7） | 201，12 卡，`value` 字段全 `null` |
-| 按 seed 重放翻完 6 对 | `status=completed`，`moves=6`，`completedAt` 已置 |
-| `POST /complete` × 2 | 两次均 200 且响应完全一致（幂等生效） |
-| `GET /leaderboard?difficulty=easy` | 仅 1 条（未重复入榜） |
-| 完成后 `POST /flip` | 400（`GAME_ALREADY_COMPLETED`） |
-| 130 次连发 `/healthz`（同 IP） | 101×200 + 29×429，进程存活，日志干净无异常/无 FST_ERR |
+后端改动核对：
+- `src/main.ts:220` 并列读取 `SIMON_HTML`；`src/main.ts:229-231` 在通配 `/*`（`main.ts:234`）**之前**注册精确路由 `GET /simon`，路由优先级正确，无被吞风险。
+- 未新增 API/数据表，符合「纯前端判定」边界。
 
----
-
-## 二、上轮缺陷修复核验
-
-| 上轮缺陷 | 本轮结论 | 证据 |
-|---|---|---|
-| BLOCKER-1 限流钩子不调 `done()` 致全请求挂起 | **已修复** | `middleware.ts:48-68` 改为 3 参，正常路径 `done()` 放行；smoke healthz 200 |
-| BLOCKER-2 超限 `send` 后 `throw` 二次发送崩溃 | **已修复** | 超限路径仅 `send` + `return`（`middleware.ts:63-66`）；130 连发后进程存活、日志无异常 |
-| MEDIUM-3 `/complete` 非幂等污染排行榜 | **已修复** | `db.ts:11,25-38` 新增 `scoresByGame` 去重；smoke 重复 complete 后榜单仅 1 条 |
-| MEDIUM-4 建局泄露全部卡 `value` | **部分修复** | `main.ts:31-38` `toPublicCard` 使未翻开卡 `value=null`（已生效）；但配对信息仍经 `cardId`+`seed` 泄露，见 MEDIUM-1 |
-| LOW-5 `applyFlip` 文档自称纯函数 | **已修复** | `game.ts:56` 注释更正为「就地更新，非纯函数」；`implementation.md:49` 同步 |
+前端逻辑核对（对应 AC）：
+- 4 色块（红/绿/蓝/黄 + ●/▲/■/★ 形状符号色弱增强），2×2 网格 `minmax(96px,150px)` 适配 375px 视口（AC-9/AC-10）。
+- 状态机 `idle → playing（播放锁）→ replaying → over`；播放期间 `setPadsEnabled(false)` 禁用色块，`onPadClick` 以 `status !== 'replaying'` 拦截（AC-3）。
+- 得分口径：复现正确 `score = round`（=序列长度）；第 N 轮错 = N−1（`score` 未在本轮 +1，`gameOver` 直接用当前 `score`）（AC-4/AC-6）。
+- localStorage `simon.bestScore` 读写均 try/catch 降级，首次显示「—」（AC-7）。
+- 无任何音频资源引用（AC-11）；判定为前端 `sequence` 数组比对，不触碰 `/api/v1/*`（AC-12）。
 
 ---
 
-## 三、本轮残留缺陷（按严重程度）
+## 二、缺陷（按严重程度）
 
-### MEDIUM-1 「防作弊」修复不彻底：配对信息仍可经 `cardId` 与 `seed` 完全还原
+### MEDIUM-1 开始按钮无重入防护：播放/复现阶段重复点击「开始/游戏中…」会并发触发多路播放循环
 
-- **位置**：`src/main.ts:65`（`cardId = ${gameId}:${value}:${index}`）+ `src/main.ts:80-88`（建局响应回显 `seed`）；对照 `src/main.ts:31-38`（`toPublicCard` 仅隐藏 `value` 字段）
-- **现象（实测复现）**：建局响应 12 张卡的 `id` 形如 `38ab…:v3:0`、`38ab…:v5:1`、`38ab…:v1:2`……`value` 字段虽为 `null`，但**配对标识直接内嵌在 `id` 的 `:vN:` 片段里**，且响应同时回显 `seed=7`。客户端据此可 1:1 还原全部配对关系，无需翻牌即可「秒解」并以最少步数（6 步）刷榜。
-- **根因**：`toPublicCard` 只隐藏了 `value` 字段，未意识到 `cardId` 的命名把同一信息透传给了客户端；`seed` 回显进一步使洗牌结果可离线重放（`mulberry32` 为公开确定算法）。
-- **影响**：上轮 MEDIUM-4 意在阻止「秒解刷榜」，但当前实现下该目标未达成，排行榜可被脚本稳定刷分。设计风险表（`design.md:46`）对「刷分」标注「本期接受；后续加限流/防重」，故不判阻断；但实现报告第 5 条「防作弊：value 仅对已翻开/已匹配的卡下发」的表述**言过其实**，应如实修正。
+- **位置**：`public/simon.html:284-293`（`start()` 无状态守卫）、`:296`（`startBtn` 监听器始终可用）、`:244-249`（`nextRound()` 未 await 即被 `start()` 调用）、`:280`（正确后 `setTimeout(() => nextRound(), 600)` 未保存句柄）
+- **现象（代码可复现）**：`startBtn` 全程未 `disabled`，`start()` 也无 `if (status === 'playing') return` 之类的守卫。双击「开始」（或播放中/复现中点击文本为「游戏中…」的按钮）时，第一次调用尚未结束即触发第二次 `start()` → `nextRound()`，两个 `playSequence()` 异步循环并发运行：`round` 与 `sequence` 被二次推进，`.lit` 亮起互相叠加，最终两个循环各自把 `status` 置为 `replaying`，玩家看到与实际判定的 `sequence` 不一致的亮起，可导致「按看到的顺序点却判错」的困惑状态。
+- **影响**：主路径（单击开始、正常游玩）不受影响，全部 AC 可过；但双击这一自然交互即可进入错乱态，属健壮性/交互完整度缺陷，非崩溃。
 - **修复建议**（择一或组合）：
-  1. `cardId` 改为不透明标识（如 `randomUUID` 或 `:${index}` 不含 value 片段），配对判定改由后端按 `id → value` 内部查表完成，客户端永不接触 value 编码；
-  2. 建局响应**不再回显 `seed`**（seed 只作服务端可复现牌局用，不下发）；
-  3. 若需向客户端暴露卡身份用于前端渲染，改为对每张卡下发独立的随机 `face` 标识，`value` 与 `face` 的映射仅存于服务端内存。
-
-### LOW-2 数据层为内存实现，进程重启即丢数据
-
-- **位置**：`src/db.ts`（`InMemoryDatabase`）
-- **说明**：设计指定 SQLite，实现改用内存 Map（已由 `implementation.md:48` 与 `design.md:5` 如实声明为 low-severity 偏差，`Database` 接口已隔离，后续可平滑换库）。MVP 可接受。
-
-### LOW-3 依赖审计 2 个 high 漏洞（fastify 4.x / find-my-way）
-
-- **位置**：`package.json:16`（`fastify: ^4.28.1`）
-- **说明**：`implementation.md:93` 已如实标注；生产化前应升级 fastify 5 并重跑审计与回归。本期记为已知接受项。
+  1. `start()` 开头加守卫：`if (status === 'playing') return;`，并在 `playing`/`replaying` 期间对 `startBtn` 设 `disabled`，`gameOver()` 后再启用；
+  2. `start()` 改为 async 并保存/取消进行中的 `playSequence` 与 `nextRound` 定时器句柄，重启时先 `clearTimeout`；
+  3. 至少保证 `nextRound()` 在 `start()` 中被 `await`，并引入「当前局代次」（generation id）使旧播放循环在结束时自弃，避免跨局写 `status`。
 
 ---
+
+## 三、已确认无问题的要点
+
+1. 路由顺序正确，`/simon` 精确路由先于 `/*` 通配（T3 已验证）。
+2. 导航条在两页重复内联约 5 行，属站点无构建/模板下的最小成本实现，视觉复用 `:root` 变量，两页风格统一（AC-1）。
+3. 纯前端判定、localStorage 本地最佳成绩、无声音依赖，均符合需求范围（Out of Scope 已排除排行榜/账号/多人/声音合成/权威后端判定）。
+4. 数独无实现代码（A2），未纳入导航，已如实声明，不阻塞。
 
 ## 四、结论
 
-**PASS**。上一轮两项 BLOCKER 已彻底修复并经真实构建、25 项测试与端到端 smoke 验证；幂等结算、`value` 字段隐藏、文档一致性等修复项均核实到位。残留 MEDIUM-1（`cardId`/`seed` 泄露配对）属防作弊加固不彻底，鉴于设计已将「刷分」列为本期接受项，不构成阻断；但实现报告关于防作弊的表述应如实更正，并在后续迭代落地 MEDIUM-1 的修复建议。LOW-2/LOW-3 为已知接受的低优先级项。
-
-### 建议 implement 后续（不阻塞本次流转）
-1. 修正 `implementation.md` 中「防作弊」表述，避免对「已完全防止秒解」的过度声称。
-2. 按 MEDIUM-1 建议改造 `cardId`/`seed` 下发方式，真正消除秒解与刷榜路径。
+**PASS**。构建（exit 0）、测试（28/28）、路由冒烟（`/simon`/`/`/`/healthz` 均 200）均真实通过；AC-1~AC-12 在代码与测试层面可追溯，无破坏既有记忆卡片功能的证据。唯一缺陷 MEDIUM-1（开始按钮重入）不违反验收硬性要求，不构成阻断，建议在后续迭代按上述建议加固。

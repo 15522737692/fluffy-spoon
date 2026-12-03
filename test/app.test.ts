@@ -380,3 +380,36 @@ test('回归-5 状态查询只对已翻开/已匹配的卡暴露 value', async (
   assert.equal(s1.cards.find((c) => c.id === first.id)?.value, expectedValue);
   assert.equal(s1.cards.filter((c) => c.value !== null).length, 1);
 });
+
+// ---- 西蒙说（Simon Says）新增测试 ----
+
+test('西蒙说 T1 GET /simon 返回 200 且包含游戏契约标记', async () => {
+  const { app } = await makeApp();
+  const res = await app.inject({ method: 'GET', url: '/simon' });
+  assert.equal(res.statusCode, 200);
+  assert.match(String(res.headers['content-type'] ?? ''), /text\/html/);
+  const html = res.body as string;
+  assert.ok(html.includes('西蒙说'), '页面应包含标题「西蒙说」');
+  const dataColors = (html.match(/data-color=/g) ?? []).length;
+  assert.ok(dataColors >= 4, '应包含至少 4 个 data-color 颜色块标记');
+  assert.ok(html.includes('id="startBtn"'), '应包含开始按钮');
+  assert.ok(html.includes('id="score"') && html.includes('id="bestScore"'), '应包含得分与最佳成绩展示');
+});
+
+test('西蒙说 T2 GET / 仍返回 200 且包含记忆卡片（导航条新增不破坏根页）', async () => {
+  const { app } = await makeApp();
+  const res = await app.inject({ method: 'GET', url: '/' });
+  assert.equal(res.statusCode, 200);
+  const html = res.body as string;
+  assert.ok(html.includes('记忆卡片'), '根页应包含「记忆卡片」');
+  assert.ok(html.includes('href="/simon"'), '根页导航应包含西蒙说入口');
+});
+
+test('西蒙说 T3 /simon 不被通配吞掉，未知静态仍走通配返回 404', async () => {
+  const { app } = await makeApp();
+  const ok = await app.inject({ method: 'GET', url: '/simon' });
+  assert.equal(ok.statusCode, 200);
+  const missing = await app.inject({ method: 'GET', url: '/simon-nonexistent' });
+  assert.equal(missing.statusCode, 404);
+  assert.equal(missing.json().error, 'NOT_FOUND');
+});

@@ -217,11 +217,17 @@ function resolvePublicDir(): string {
 }
 const PUBLIC_DIR = resolvePublicDir();
 const INDEX_HTML = readFileSync(join(PUBLIC_DIR, 'index.html'), 'utf-8');
+const SIMON_HTML = readFileSync(join(PUBLIC_DIR, 'simon.html'), 'utf-8');
 
 function registerStatic(app: FastifyInstance): void {
   // 根路径：前端页面（同源部署，前端以相对路径调用本服务 API）
   app.get('/', async (_req, reply) => {
     return reply.type('text/html; charset=utf-8').send(INDEX_HTML);
+  });
+
+  // 西蒙说静态页：精确路由先于下方通配 /* 注册，避免被通配当作 public/simon 文件读取而 404
+  app.get('/simon', async (_req, reply) => {
+    return reply.type('text/html; charset=utf-8').send(SIMON_HTML);
   });
 
   // 其余静态资源（如 /app.js、/style.css），带路径穿越防护

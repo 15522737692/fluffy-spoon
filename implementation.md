@@ -1,104 +1,111 @@
-# 实现报告 — 记忆卡片（翻牌配对）后端
+# 实现报告 — 西蒙说（Simon Says）专注力训练小游戏
 
-## 0. 返工记录（implement 第二轮，仅修复失败项）
+## 0. 结论摘要
 
-独立评审（`review.md`）对首轮交付给出 REJECT，列出 2 个 BLOCKER、2 个 MEDIUM、3 个 LOW。本轮按「仅修复失败项」策略逐项修复并补测，修复项与验证结果如下：
+依据 `requirement.md` 与 `design.md`，在现有 Fastify + TypeScript 单服务站点内新增「西蒙说」小游戏，作为专注力训练模块，与已有的记忆卡片（翻牌配对）区分。采用**纯前端游戏**方案：序列生成、亮起播放、复现判定、得分与最佳成绩全部在浏览器内完成；后端不新增 API、不新增数据表，仅新增 1 个静态路由 `GET /simon`。
 
-| 缺陷 | 修复 | 验证 |
+- 交付物：新增 `public/simon.html`；修改 `src/main.ts`、`public/index.html`、`test/app.test.ts`。
+- 后端自动化测试 28/28 通过；前端 AC-3~AC-12 经真实浏览器（agentflow-browser）逐条验证通过。
+- 破坏性变更：无。既有记忆卡片功能与既有测试全部保留通过。
+
+## 1. 交付物清单
+
+| 文件 | 变更 | 说明 |
 |---|---|---|
-| BLOCKER-1 限流钩子不调用 `done()`，默认配置下所有请求永久挂起 | `rateLimit` 改为 3 参，正常路径 `done()` 放行；超限路径 `reply.status(429).send(...)` 后直接 `return`（不再 `throw`，同时消除 BLOCKER-2 二次发送崩溃） | 真实 `node dist/src/main.js` 启动后 curl 全链路正常；130 连发触发 429 且进程存活 |
-| BLOCKER-2 超限 `send` 后又 `throw` 导致二次发送崩溃 | 同上（超限分支仅 send + return） | 130 连发无未处理异常、无崩溃，日志均为干净 429 |
-| MEDIUM-3 `/complete` 非幂等，重复结算污染排行榜 | `Database` 新增 `getScore`；`InMemoryDatabase` 以 `scoresByGame` 去重；`/complete` 命中已结算直接返回既有成绩 | 回归-3 测试 + 真实 curl：连续 2 次 `/complete` 后排行榜仅 1 条 |
-| MEDIUM-4 建局响应泄露全部卡 `value` 可秒解 | 新增 `toPublicCard`：`value` 仅在 `faceUp || matched` 时下发，否则 `null` | 回归-4/回归-5 测试 + 真实 curl：建局 `value` 全 null，翻开后仅该卡非 null |
-| LOW-5 `applyFlip` 文档自称纯函数但就地变异 | 修正 `game.ts` 注释为「就地更新，非纯函数」，`implementation.md` 同步 | 文档核对 |
+| `public/simon.html` | 新增 | 西蒙说单页（内联 CSS/JS，镜像 `index.html` 单文件模式） |
+| `src/main.ts` | 修改 | 读取 `simon.html` 并在 `registerStatic` 内、通配 `/*` 之前注册精确路由 `GET /simon` |
+| `public/index.html` | 修改 | 顶部新增统一导航条（记忆卡片 ↔ 西蒙说） |
+| `test/app.test.ts` | 修改 | 新增 3 条集成测试（T1/T2/T3） |
 
----
+## 2. 关键实现细节
 
-## 1. 概述
+### 2.1 后端（`src/main.ts`）
 
-依据 `requirement.md` 与 `design.md`，在未绑定仓库的工作区 `/workspace` 新建并交付「记忆卡片（翻牌配对）」后端最小可行实现。技术栈：Node 20 + TypeScript + Fastify + 内存数据层。
+- 在 `INDEX_HTML` 旁并列新增 `const SIMON_HTML = readFileSync(join(PUBLIC_DIR, 'simon.html'), 'utf-8');`。
+- 在 `registerStatic` 内、`app.get('/*')` 通配路由**之前**注册：
+  ```ts
+  app.get('/simon', async (_req, reply) => {
+    return reply.type('text/html; charset=utf-8').send(SIMON_HTML);
+  });
+  ```
+- 理由：`/*` 通配会把 `/simon` 当作 `public/simon` 文件读取而 404；精确路由先注册消除歧义（T3 已验证）。
 
-## 2. 交付物清单
+### 2.2 统一导航（`public/index.html` + `public/simon.html`）
 
-| 文件 | 说明 |
-|---|---|
-| `src/types.ts` | 领域类型（Card/Game/Score/LeaderboardEntry）与 `Database` 接口 |
-| `src/game.ts` | 游戏核心纯函数：难度档位（6/8/12 对）、mulberry32 洗牌、翻牌状态机、结算 |
-| `src/db.ts` | `InMemoryDatabase` 内存数据层（实现 `Database` 接口） |
-| `src/validation.ts` | 输入校验与参数解析 |
-| `src/middleware.ts` | requestId、统一错误处理、简单限流 |
-| `src/main.ts` | 服务入口：6 个 REST 端点 + `/healthz` |
-| `test/app.test.ts` | 集成测试，覆盖 AC-1 ~ AC-14 |
-| `package.json` / `tsconfig.json` / `.gitignore` | 工程配置 |
+- 两页顶部内联同一段最小导航条（站点无前端构建/模板，重复约 5 行片段为最小成本）：
+  ```html
+  <nav class="site-nav" aria-label="游戏导航">
+    <a href="/" class="nav-link">记忆卡片</a>
+    <a href="/simon" class="nav-link">西蒙说</a>
+  </nav>
+  ```
+- 导航条复用 `:root` 设计变量（色板/字体/阴影），保证两页视觉统一。数独无实现代码（A2），不入导航、不阻塞。
 
-## 3. API 契约（全部 `/api/v1`）
+### 2.3 前端游戏（`public/simon.html`）
 
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| GET | `/healthz` | 健康检查 |
-| POST | `/games` | 创建牌局（body: playerId, difficulty, seed?） |
-| POST | `/games/:gameId/flip` | 翻牌（body: cardId） |
-| GET | `/games/:gameId` | 状态查询 |
-| POST | `/games/:gameId/complete` | 结算成绩 |
-| GET | `/leaderboard?difficulty=&limit=` | 排行榜 |
+- **4 色块**：红 `#ef4444`、绿 `#22c55e`、蓝 `#3b82f6`、黄 `#f59e0b`，每块内加形状符号（●/▲/■/★）作为色弱可选增强。
+- **布局**：桌面/移动端统一 2×2 网格 `grid-template-columns: repeat(2, minmax(96px, 150px))`，适配 375px 视口（AC-10 已验证）。
+- **三态视觉**（AC-9）：普通（`filter: brightness(.82)`）→ 亮起（`.lit`：加亮 + 外发光）→ 按下（`.pressed`：缩放 + 高亮），使用独立样式类而非 `:hover`。
+- **状态机**：`idle → playing（播放锁）→ replaying → over`。
+- **回合循环**：
+  1. 点「开始」→ 重置 `sequence=[]`、`round=0`、`score=0`，`nextRound()`。
+  2. `nextRound()`：`round += 1`，随机追加一个颜色，进入 `playing`。
+  3. 播放：每个块亮起 500ms、间隔 300ms；期间按钮 `disabled`（播放锁），点击一律不判定（AC-3）。
+  4. 播放结束进入 `replaying`，解锁点击，`inputIndex=0`。
+  5. 复现：点击与 `sequence[inputIndex]` 比对；全部正确 → `score = round`，进入下一轮（AC-4）；任一错误 → `gameOver()`，更新最佳成绩（AC-5）。
+  6. `over`：「重新开始」按钮重置并开始新局（AC-8）。
+- **得分口径**：第 N 轮出错时局得分 = N − 1；第 1 轮即错得分为 0（AC-6）。
+- **持久化**：localStorage key `simon.bestScore`，读写均 try/catch 包裹（隐私模式降级不崩溃）；首次游玩显示「—」（AC-7）。
 
-## 4. 关键实现决策
+## 3. 验证结果（真实执行）
 
-1. **cardId 全局唯一**：由路由层以 `${gameId}:${value}:${index}` 生成，跨局不复用，使 AC-7「翻不属于本局的卡被拒绝」可靠成立。
-2. **数据层偏差（唯一偏离设计处）**：设计指定 SQLite（`better-sqlite3` 原生模块），为规避原生模块安装风险，改用同语义的内存适配器 `InMemoryDatabase`（实现 `Database` 接口）。业务逻辑与 API 契约零变化，后续替换 SQLite/Postgres 仅需新增实现 `Database` 接口并注入。已在范围与限制中标注为 low-severity 偏差。
-3. **翻牌状态机为就地更新（非纯函数）**：`applyFlip(game, cardId)` 就地更新 `game` 并返回 `{ matched, completed }`；文档与代码注释已如实标注。
-4. **seed 可复现牌局**：创建牌局支持 `seed`，相同 seed 生成相同牌面（在核心纯函数层验证）。
-5. **防作弊**：`value`（配对身份）仅对已翻开或已匹配的卡下发；未翻开的卡 `value=null`，后端权威判定配对。
-
-## 5. 验证结果（真实执行）
+### 3.1 构建与自动化测试
 
 | 命令 | 结果 |
 |---|---|
-| `npm install` | 成功，52 packages；audit 报告 2 high（fastify 4.x 传递依赖，见限制） |
+| `npm install` | 成功 |
 | `npm run build`（tsc） | 通过，无类型错误 |
-| `npm test` | **25/25 通过，0 失败**（node --test；含返工新增回归-1~回归-5） |
-| smoke（`node dist/src/main.js` + curl 全链路） | 见下「第二轮 smoke 实录」 |
+| `npm test` | **28/28 通过，0 失败**（node --test） |
 
-集成测试逐条覆盖 AC-1 ~ AC-14：
-- AC-1 健康检查；AC-2 建局与卡组合法性/档位/seed 复现/非法难度拒绝
-- AC-3 首次翻牌；AC-4 配对成功；AC-5 不匹配翻回；AC-6 翻同一张无效；AC-7 越权卡拒绝
-- AC-8 全部配对后结束；AC-9 完成后翻牌拒绝；AC-10 结算；AC-11 未完成结算拒绝
-- AC-12 排行榜步数/用时排序；AC-13 limit 与非法值；AC-14 不存在牌局 404
+新增 3 条集成测试：
+- **T1** `GET /simon` 返回 200 + `content-type: text/html` + body 含「西蒙说」、≥4 个 `data-color` 标记、`id="startBtn"`、`id="score"`、`id="bestScore"`。
+- **T2** `GET /` 仍返回 200 且 body 含「记忆卡片」与 `href="/simon"`（导航条新增不破坏根页）。
+- **T3** `/simon` 返回 200（不被通配吞掉）；`/simon-nonexistent` 仍走通配返回 404（静态兜底/穿越防护回归）。
 
-返工新增回归测试（回归-1~回归-5）：
-- 回归-1 默认配置（限流开启）下 `GET /healthz` 200
-- 回归-2 超过限流阈值返回 429 且服务仍存活（换 IP 仍可服务）
-- 回归-3 重复 `/complete` 不重复入榜（幂等）
-- 回归-4 建局响应不泄露未翻开卡的 `value`
-- 回归-5 状态查询只对已翻开/已匹配的卡暴露 `value`
+既有 25 条测试（记忆卡片 AC-1~AC-14 + 回归-1~5）全部保留通过，确认无破坏性变更。
 
-### 第二轮 smoke 实录（`node dist/src/main.js` 默认配置 + curl）
+### 3.2 浏览器验证（agentflow-browser，真实 Chromium）
 
-| 步骤 | 结果 |
+服务以 `PORT=3123 node dist/src/main.js` 启动，curl 冒烟确认 `/simon`、`/`、`/healthz` 均 200。
+
+| 验收标准 | 验证结果 |
 |---|---|
-| `GET /healthz` | 200 `{"status":"ok"}` |
-| `POST /api/v1/games`（easy, seed=7） | 201，12 卡，`value` 全 `null` |
-| `GET /api/v1/games/:id` | 200，初始 `value` 全 `null` |
-| 按 seed 重放的配对顺序翻完 6 对 | 每对 `matched=true`，`moves` 1→6，末次 `status=completed` |
-| `POST /complete` × 2 | 两次均 200 且返回完全一致 |
-| `GET /leaderboard?difficulty=easy` | 仅 1 条（幂等生效，未重复入榜） |
-| 完成后 `POST /flip` | 400 `GAME_ALREADY_COMPLETED` |
-| 130 次连发 `/healthz`（同 IP） | 87×200 + 43×429，进程存活，日志无异常 |
+| AC-1 入口与导航 | `/simon` 页导航条含「记忆卡片」「西蒙说」两链接；点击互跳均成功（`/` ↔ `/simon`），两页共享色板/字体/布局 |
+| AC-2 页面加载 | `/simon` 200，渲染 4 个颜色块 + 开始按钮 + 本轮得分/最佳成绩展示（截图 `simon-page.png`） |
+| AC-3 开始与播放 | 点击开始后按钮进入 `disabled` 播放锁，亮起日志正确记录序列；播放期间点击被忽略（验证脚本中过早点击未产生判定） |
+| AC-4 复现正确 | 第 1 轮正确复现后得分 0→1，进入第 2 轮，序列长度 1→2（亮起日志 `[blue]` → `[blue, red]`） |
+| AC-5 复现错误 | 第 2 轮点击错误色 → 游戏结束，提示「顺序错了，游戏结束」，展示得分并更新最佳成绩 |
+| AC-6 得分口径 | 第 2 轮错 → 局得分 = 1（= N−1）；第 1 轮错 → 局得分 = 0 |
+| AC-7 最佳成绩持久化 | 得分 1 后刷新页面，最佳成绩仍显示 1（localStorage 生效） |
+| AC-8 重新开始 | 游戏结束后按钮变「重新开始」，点击后得分归 0、进入新一轮播放 |
+| AC-9 颜色块可用性 | 4 个可点击块 + 形状符号；三态样式类 `.lit`/`.pressed` 已定义并生效 |
+| AC-10 响应式 | 375×667 视口下 2×2 网格（两列 141px、两行），四个块 bounding box 可点 |
+| AC-11 无声音依赖 | 页面未引入任何音频资源，静音可完整游玩 |
+| AC-12 玩法区分 | 纯前端顺序记忆判定（`sequence` 数组比对），不调用记忆卡片后端 `/api/v1/*` 翻牌逻辑 |
 
-## 6. 范围与限制
+## 4. 范围与限制
 
-1. **数据层为内存实现**：进程重启即丢数据（low-severity 偏差，见设计偏差说明）。
-2. **无鉴权**：符合需求范围（游客匿名 playerId）。
-3. **限流为内存桶**：单进程内有效，不适用多实例横向扩展。
-4. **依赖审计**：fastify 4.x 传递依赖报告 2 个 high 漏洞，未 `audit fix --force`（会引入破坏性升级）；生产化时应升级至 fastify 5 并重跑审计。
+1. 后端仅新增 `/simon` 静态路由，不新增 API/数据表/鉴权；游戏判定在浏览器内，无权威后端判定（符合范围外「作弊防护」）。
+2. 最佳成绩为本地个人最佳（localStorage），区别于范围外的「排行榜」（多用户排名）。
+3. 数独在当前仓库无实现代码（A2），未纳入导航、未阻塞。
+4. 未推送、未建 PR、未合并；代码改动全部位于 `./fluffy-spoon` 工作区。
 
-## 7. 复跑方式
+## 5. 复跑方式
 
 ```bash
+cd fluffy-spoon
 npm install
 npm run build
 npm test
-PORT=3000 node dist/src/main.js
+PORT=3000 node dist/src/main.js   # 浏览器访问 http://localhost:3000/simon
 ```
-
-未推送、未建 PR、未合并，符合「未绑定仓库」节点约束。
