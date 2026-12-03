@@ -1,72 +1,83 @@
-# 测试验证报告 — 记忆卡片（翻牌配对）后端
+# 测试验证报告 — 西蒙说（Simon Says）专注力训练小游戏
 
 ## 1. 节点与范围
 
-- **执行角色**：测试验证（后端服务、数据与 API）
-- **验证对象**：`/workspace` 工作区交付物（未绑定仓库，实现节点就地新建交付）
-- **验证依据**：`requirement.md` 的 AC-1~AC-14 验收标准、`design.md` 验证计划、`review.md` 独立评审结论
-- **验证方式**：真实执行构建、测试套件、以及端到端（启动真实服务 + curl/fetch）场景，非采信自述
+- **执行角色**：测试验证（后端服务、数据与 API + 必要端到端场景）
+- **验证对象**：`fluffy-spoon` 仓库 `feature/requirement-2-20261203-0301` 工作分支交付物
+- **验证依据**：`requirement.md` 的 AC-1~AC-12 验收标准、`design.md` 验证计划、`review.md` 独立评审结论（PASS，附 MEDIUM-1）
+- **验证方式**：真实执行构建、测试套件、真实服务冒烟、真实浏览器（Playwright/Chromium）端到端，非采信自述
 
 ## 2. 环境
 
 | 项 | 值 |
 |---|---|
-| Node | v20.20.2 |
-| npm | 10.8.2 |
+| Node | v22.22.1 |
+| npm | 10.9.4 |
 | TypeScript | tsc（tsconfig 严格模式） |
 | 框架 | Fastify 4.x + 内存数据层（InMemoryDatabase） |
+| 浏览器 | Playwright Chromium（MCP agentflow-browser） |
 
 ## 3. 构建与测试结果（真实执行）
 
 | 命令 | 退出码 | 结果 |
 |---|---|---|
 | `npm run build`（`tsc -p tsconfig.json`） | 0 | 通过，无类型错误 |
-| `npm test`（`npm run build && node --test dist/test/app.test.js`） | 0 | **25/25 通过，0 失败**（AC-1~AC-14 + buildCards + 回归-1~回归-5） |
+| `npm test`（`npm run build && node --test dist/test/app.test.js`） | 0 | **28/28 通过，0 失败**（25 条既有记忆卡片测试 + 新增 T1/T2/T3） |
 
-测试明细（TAP）：`# tests 25 / # pass 25 / # fail 0`，覆盖需求 AC-1~AC-14 逐条映射。
+测试明细（TAP）：`# tests 28 / # pass 28 / # fail 0`，其中新增西蒙说集成测试：
+- **T1** `/simon` 200 + `text/html` + 含「西蒙说」、≥4 个 `data-color`、`startBtn`、`score`/`bestScore`。
+- **T2** `/` 仍 200 且含「记忆卡片」与 `href="/simon"`（导航条新增不破坏根页）。
+- **T3** `/simon` 不被通配 `/*` 吞掉；`/simon-nonexistent` 仍走通配返回 404。
 
-## 4. 端到端验证（`node dist/src/main.js`，PORT=3999，默认配置限流开启）
+## 4. 本轮修复（针对上轮评审 MEDIUM-1，仅修复失败/缺陷项）
 
-真实启动服务，逐项 curl/fetch，结果如下：
+上游 review 指出 **MEDIUM-1：开始按钮无重入防护**（双击「开始」可在播放/复现阶段并发触发多路 `playSequence()`，导致 `round`/`sequence` 被二次推进、亮起与实际判定序列不一致）。
 
-| # | 场景 | 预期 | 实测 |
-|---|---|---|---|
-| 1 | `GET /healthz` | 200 | ✅ 200 `{"status":"ok"}` |
-| 2 | `POST /api/v1/games`（easy, seed=7） | 201，12 卡，value 全 null | ✅ 201，12 卡，`value` 全 `null` |
-| 3 | 中/难档位卡数 | 16 / 24 | ✅（见测试 AC-2 中/难档位） |
-| 4 | 非法难度 | 400 | ✅ 400 `INVALID_DIFFICULTY` |
-| 5 | 相同 seed 牌面可复现 | 相同 | ✅（测试 AC-2 核心函数层验证） |
-| 6 | 翻 6 对至完成 | `matched=true` 逐对，`moves` 1→6，末态 `completed` | ✅ `moves=6`，`status=completed`，`completedAt` 已置 |
-| 7 | 状态查询 | 200，含 cards/status/moves/completedAt | ✅ 200，`status=completed` |
-| 8 | `POST /complete` ×2（幂等） | 两次 200 且响应一致，榜单仅 1 条 | ✅ 两次 200，响应字节级一致（`moves=6, durationMs=25`） |
-| 9 | `GET /leaderboard?difficulty=easy` | 仅 1 条，rank 排序正确 | ✅ 1 条 `{rank:1, moves:6, ...}` |
-| 10 | 完成后翻牌 | 400 | ✅ 400 `GAME_ALREADY_COMPLETED` |
-| 11 | 翻不属于本局的卡（进行中局） | 400 | ✅ 400 `CARD_NOT_IN_GAME` |
-| 12 | 不存在的牌局查询 | 404 | ✅ 404 `GAME_NOT_FOUND` |
-| 13 | 未完成结算 | 400 | ✅ 400 `GAME_NOT_COMPLETED` |
-| 14 | 非法 limit | 400 | ✅ 400 `INVALID_LIMIT` |
-| 15 | 排行榜缺 difficulty | 400 | ✅ 400 `INVALID_DIFFICULTY` |
-| 16 | 130 次同 IP 连发 `/healthz` | 触发 429 且进程存活 | ✅ 91×200 + 39×429（窗口计数含此前请求，无 other 状态码），进程存活 |
+本轮对 `public/simon.html` 游戏脚本采用「状态守卫 + 代次（generation id）+ 延时句柄清理」组合修复：
 
-**日志核验**：全链路仅 `level:40` 的 `bad request` 告警（INVALID_DIFFICULTY / INVALID_LIMIT，属预期 400 路径）；无 `FST_ERR`、无未处理异常、无崩溃。
+1. `start()` 开头增加 `if (status === 'playing') return;` 守卫，并 `generation += 1` 递增局代次。
+2. `playSequence(gen)` / `nextRound(gen)` 在每次 `await` 前后校验 `gen !== generation`，旧局残留的异步循环自弃，不再跨局写 `status`。
+3. 正确复现后的 `setTimeout(() => nextRound(...), 600)` 保存为 `nextRoundTimer`，重开时 `clearTimeout`。
 
-## 5. 上轮评审残留缺陷核验
+**复测结果**：修复后重新 `npm run build`（exit 0）+ `npm test`（28/28）；真实浏览器同步双击 `startBtn`，状态机保持单一路径（`hint` 稳定进入「第 1 轮…」，无二次推进），缺陷已消除。
 
-| 残留项 | 结论 |
+## 5. 端到端验证（真实浏览器，`node dist/src/main.js` PORT=3999）
+
+### 5.1 路由冒烟（curl）
+
+| 路径 | 预期 | 实测 |
+|---|---|---|
+| `GET /simon` | 200 `text/html` | ✅ 200 `content-type: text/html; charset=utf-8` |
+| `GET /` | 200 | ✅ 200 |
+| `GET /healthz` | 200 | ✅ 200 |
+| `GET /simon-nonexistent` | 404 走通配 | ✅ 404 |
+
+### 5.2 浏览器场景（Playwright 真实交互）
+
+| 场景 | 结果 |
 |---|---|
-| MEDIUM-1 `cardId` 内嵌 `:vN:` 片段 + 建局回显 `seed`，配对关系可离线还原刷榜 | **确认存在**。实测建局响应 `id` 形如 `<gameId>:v3:0`、`<gameId>:v5:1`… 且响应回显 `seed`，客户端可不翻牌还原全部配对。评审已判定「设计风险表将刷分列为本期接受项」，**不阻断**。 |
-| LOW-2 内存存储，进程重启丢数据 | 已知接受项（设计偏差已声明）。 |
-| LOW-3 fastify 4.x 传递依赖 2 个 high 漏洞 | 已知接受项（`implementation.md` 已如实标注）。 |
+| 页面加载渲染 4 色块 + 开始按钮 + 得分/最佳成绩 | ✅（红色●/绿色▲/蓝色■/黄色★，初始禁用，得分 0，最佳成绩「—」） |
+| 统一导航：`/simon` ↔ `/` 互跳 | ✅ 双向点击均成功，导航条「记忆卡片 / 西蒙说」active 态正确 |
+| 双击「开始」重入防护（MEDIUM-1 修复验证） | ✅ 双击后 hint 稳定为「第 1 轮…」，状态机未并发推进 |
+| 完整回合循环（覆盖 Math.random 使序列确定） | ✅ 第 1 轮播放 → 复现 red 正确 → 得分 1 → 进入第 2 轮 |
+| 错误判定与得分口径 | ✅ 第 2 轮点错 → 游戏结束，hint「本轮得分 1」，得分口径 = N−1 = 1 |
+| 最佳成绩持久化 | ✅ 出错后 bestScore=1；刷新页面后 bestScore 仍为 1，score 归零 |
+| 重新开始 | ✅ 结束后按钮变「重新开始」，点击重置得分=0、进入第 1 轮 |
+| 移动端 375×667 | ✅ 2×2 网格（2 列 × 141px），4 块均 141×150 可点，无横向滚动 |
+| 无声音依赖 | ✅ 页面无任何音频资源引用，静音环境可完整游玩 |
+| 记忆卡片回归 | ✅ 根页「开始新游戏」正常创建 12 卡牌局（status=in_progress） |
+
+浏览器控制台仅 1 条 404（`favicon.ico`，站点本无 favicon，与本功能无关），无 JS 错误。
 
 ## 6. 未验证范围 / 限制
 
-- 未验证多实例水平扩展下限流行为（内存桶，单进程内有效，为已声明限制）。
-- 未验证真实 SQLite 数据层（实现改用内存适配器，属已声明设计偏差）。
-- 未验证浏览器前端（本期交付为后端服务与 API，无前端产物）。
-- 未执行 `npm audit fix --force`（会引入 fastify 5 破坏性升级，超出「仅修复失败项」策略）。
+- 未验证多实例水平扩展下限流行为（内存桶，单进程内有效，属已声明限制）。
+- 未验证真实 SQLite 数据层（实现采用内存适配器，属已声明设计偏差）。
+- 未执行 `npm audit fix --force`（会引入 fastify 5 破坏性升级，超出「仅修复失败项」策略；fastify 4.x 传递依赖的 2 个 high 漏洞已在上游 implementation.md 如实标注为接受项）。
+- 浏览器端到端为单会话脚本化驱动；未做长时/多并发真实用户压力测试。
 
 ## 7. 结论
 
-构建（exit 0）、测试（25/25）与端到端全链路（16 项场景）均真实通过；上游评审列出的残留缺陷 MEDIUM-1 / LOW-2 / LOW-3 均已确认且不构成阻断（设计已接受「刷分」风险，LOW 项已声明）。未发现新的失败项，无需返工。
+构建（exit 0）、测试（28/28）与真实浏览器端到端（路由冒烟 + 完整回合循环 + 得分口径 + 最佳成绩持久化 + 重新开始 + 移动端响应式 + 导航互跳 + 记忆卡片回归）均真实通过。上轮评审唯一缺陷 **MEDIUM-1（开始按钮重入防护）已在本轮修复并复测通过**。AC-1~AC-12 全部可追溯且无破坏既有记忆卡片功能，未发现新的失败项，无需返工。
 
 **终态：pass**。
