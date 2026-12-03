@@ -24,6 +24,33 @@
       line-height: 1.5;
     }
     .wrap { max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; }
+
+    /* 统一导航条（与西蒙说页保持一致） */
+    .site-nav {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 16px;
+      padding: 8px;
+      background: var(--card);
+      border-radius: 10px;
+      box-shadow: var(--shadow);
+    }
+    .nav-link {
+      flex: 1;
+      text-align: center;
+      text-decoration: none;
+      font-size: 14px;
+      padding: 7px 12px;
+      border-radius: 8px;
+      color: var(--ink);
+      background: #eef1f8;
+      transition: opacity .15s;
+    }
+    .nav-link.active {
+      background: var(--accent);
+      color: #fff;
+    }
+
     header h1 { font-size: 22px; margin: 0 0 4px; }
     header p { color: var(--muted); margin: 0 0 20px; font-size: 14px; }
     .panel {
@@ -74,6 +101,11 @@
 </head>
 <body>
   <div class="wrap">
+    <nav class="site-nav" aria-label="游戏导航">
+      <a href="/" class="nav-link active" aria-current="page">记忆卡片</a>
+      <a href="/simon" class="nav-link">西蒙说</a>
+    </nav>
+
     <header>
       <h1>记忆卡片 · 翻牌配对</h1>
       <p>Fastify + TypeScript 后端服务内置的可玩前端（同源部署，单服务运行）。</p>
