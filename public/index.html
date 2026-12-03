@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>记忆卡片 · 翻牌配对</title>
+  <title>小游戏合集 · 记忆卡片 / 数独</title>
   <style>
     :root {
       --bg: #f4f6fb;
@@ -13,6 +13,7 @@
       --accent: #4f6ef7;
       --accent-ink: #ffffff;
       --matched: #22c55e;
+      --danger: #ef4444;
       --shadow: 0 1px 3px rgba(16, 24, 40, .08), 0 1px 2px rgba(16, 24, 40, .06);
     }
     * { box-sizing: border-box; }
@@ -23,6 +24,20 @@
       color: var(--ink);
       line-height: 1.5;
     }
+    .site-header {
+      background: var(--card);
+      border-bottom: 1px solid #eef0f4;
+      padding: 12px 16px;
+      box-shadow: var(--shadow);
+    }
+    .site-header .inner { max-width: 760px; margin: 0 auto; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+    .site-header h1 { font-size: 18px; margin: 0; }
+    .tabs { display: flex; gap: 8px; }
+    .tabs button {
+      border: none; cursor: pointer; font-size: 14px; padding: 7px 16px;
+      border-radius: 8px; background: #eef1f8; color: var(--ink); transition: opacity .15s, background .15s, color .15s;
+    }
+    .tabs button.active { background: var(--accent); color: #fff; }
     .wrap { max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; }
     header h1 { font-size: 22px; margin: 0 0 4px; }
     header p { color: var(--muted); margin: 0 0 20px; font-size: 14px; }
@@ -38,10 +53,11 @@
     button {
       border: none; cursor: pointer; font-size: 14px; padding: 8px 14px;
       border-radius: 8px; background: var(--accent); color: var(--accent-ink);
-      transition: opacity .15s;
+      transition: opacity .15s, background .15s, color .15s;
     }
     button:disabled { opacity: .5; cursor: not-allowed; }
     button.ghost { background: #eef1f8; color: var(--ink); }
+    button.on { background: var(--accent); color: #fff; }
     .diff { display: flex; gap: 8px; }
     .diff button { background: #eef1f8; color: var(--ink); flex: 1; }
     .diff button.active { background: var(--accent); color: #fff; }
@@ -64,56 +80,196 @@
       position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
       background: #111827; color: #fff; padding: 10px 18px; border-radius: 8px;
       font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s;
+      z-index: 40;
     }
     .toast.show { opacity: 1; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
     th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #eef0f4; }
     th { color: var(--muted); font-weight: 600; }
     .empty { color: var(--muted); font-size: 13px; }
+    .view[hidden] { display: none; }
+
+    /* ---- 数独 ---- */
+    .sudoku-wrap { display: flex; justify-content: center; position: relative; }
+    .sudoku-grid {
+      display: grid;
+      grid-template-columns: repeat(9, 1fr);
+      width: min(100%, 450px);
+      aspect-ratio: 1;
+      border: 2px solid var(--ink);
+      border-radius: 4px;
+      overflow: hidden;
+      user-select: none;
+      touch-action: manipulation;
+    }
+    .sudoku-cell {
+      display: flex; align-items: center; justify-content: center;
+      font-size: clamp(16px, 5.5vw, 26px); font-weight: 600;
+      background: #fff; cursor: pointer;
+      border-right: 1px solid #d8dce6; border-bottom: 1px solid #d8dce6;
+      position: relative;
+    }
+    .sudoku-cell:nth-child(3n) { border-right: 1.5px solid var(--ink); }
+    .sudoku-cell:nth-child(9n) { border-right: none; }
+    .sudoku-cell:nth-child(n+73) { border-bottom: none; }
+    /* 3x3 宫横线（第 19~27、46~54 格底部加粗） */
+    .sudoku-cell.bold-b { border-bottom: 1.5px solid var(--ink); }
+    .sudoku-cell.given { color: var(--ink); background: #eef1f8; }
+    .sudoku-cell.selected { background: #c9d6ff !important; }
+    .sudoku-cell.peer { background: #f0f3ff; }
+    .sudoku-cell.same-num { background: #d7e1ff; }
+    .sudoku-cell.conflict { color: var(--danger); background: #ffe4e4 !important; }
+    .sudoku-cell.error { color: var(--danger); }
+    .sudoku-cell .notes {
+      display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr);
+      width: 100%; height: 100%; font-size: clamp(8px, 2.4vw, 12px); font-weight: 500; color: var(--muted);
+      line-height: 1; text-align: center;
+    }
+    .sudoku-cell .notes span { display: flex; align-items: center; justify-content: center; }
+    .sudoku-cell .notes span.empty { visibility: hidden; }
+    .sudoku-mask {
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      background: rgba(255,255,255,.88); border-radius: 4px; font-size: 20px; font-weight: 700;
+      color: var(--ink); z-index: 5;
+    }
+    .sudoku-mask[hidden] { display: none; }
+    /* 屏幕数字键盘：触摸 / 纯鼠标设备的填数通道 */
+    .sudoku-numpad {
+      display: flex; flex-wrap: wrap; gap: 8px; justify-content: center;
+      max-width: 450px; margin: 12px auto 0;
+    }
+    .sudoku-numpad button {
+      width: 44px; height: 46px; padding: 0;
+      font-size: 18px; font-weight: 600; border-radius: 10px;
+      background: #eef1f8; color: var(--ink);
+      touch-action: manipulation;
+    }
+    .sudoku-numpad button:active { background: #c9d6ff; }
+    .sudoku-numpad .numpad-erase {
+      width: auto; flex: 1 1 100%; max-width: 450px;
+      background: #fdecec; color: var(--danger);
+    }
+    @media (max-width: 480px) {
+      .sudoku-numpad button { width: 40px; height: 42px; font-size: 17px; }
+    }
+    .overlay {
+      position: fixed; inset: 0; background: rgba(17,24,39,.55); display: flex;
+      align-items: center; justify-content: center; z-index: 50;
+    }
+    .overlay[hidden] { display: none; }
+    .overlay .card-box {
+      background: #fff; border-radius: 14px; padding: 24px; max-width: 320px; width: 90%;
+      text-align: center; box-shadow: var(--shadow);
+    }
+    .overlay .card-box h2 { margin: 0 0 8px; font-size: 20px; }
+    .overlay .card-box p { color: var(--muted); margin: 4px 0; font-size: 14px; }
+    .overlay .card-box button { margin-top: 16px; width: 100%; }
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <header>
-      <h1>记忆卡片 · 翻牌配对</h1>
-      <p>Fastify + TypeScript 后端服务内置的可玩前端（同源部署，单服务运行）。</p>
-    </header>
-
-    <div class="panel">
-      <div class="row">
-        <label>难度：</label>
-        <div class="diff" id="diffButtons">
-          <button data-diff="easy" class="active">简单 (6对)</button>
-          <button data-diff="medium">中等 (8对)</button>
-          <button data-diff="hard">困难 (12对)</button>
-        </div>
-        <button id="newGame">开始新游戏</button>
-      </div>
-      <div class="stats" id="stats">
-        <div>状态 <b id="stStatus">—</b></div>
-        <div>步数 <b id="stMoves">0</b></div>
-        <div>用时 <b id="stTime">0.0s</b></div>
-      </div>
-    </div>
-
-    <div class="panel">
-      <div class="grid" id="board"></div>
-      <div class="hint" id="hint">点击「开始新游戏」创建牌局，再翻开卡片配对。</div>
-    </div>
-
-    <div class="panel">
-      <h3 style="margin:0 0 8px;font-size:15px">排行榜（当前难度）</h3>
-      <div id="leaderboard"><div class="empty">加载中…</div></div>
+  <div class="site-header">
+    <div class="inner">
+      <h1>小游戏合集</h1>
+      <nav class="tabs">
+        <button data-view="memory" class="active">记忆卡片</button>
+        <button data-view="sudoku">数独</button>
+      </nav>
     </div>
   </div>
 
+  <div class="wrap">
+    <!-- ============ 记忆卡片（翻牌配对） ============ -->
+    <section id="view-memory" class="view">
+      <header>
+        <h1>记忆卡片 · 翻牌配对</h1>
+        <p>翻两张卡，配对成功会保留，失败会翻回。</p>
+      </header>
+
+      <div class="panel">
+        <div class="row">
+          <label>难度：</label>
+          <div class="diff" id="diffButtons">
+            <button data-diff="easy" class="active">简单 (6对)</button>
+            <button data-diff="medium">中等 (8对)</button>
+            <button data-diff="hard">困难 (12对)</button>
+          </div>
+          <button id="newGame">开始新游戏</button>
+        </div>
+        <div class="stats" id="stats">
+          <div>状态 <b id="stStatus">—</b></div>
+          <div>步数 <b id="stMoves">0</b></div>
+          <div>用时 <b id="stTime">0.0s</b></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="grid" id="board"></div>
+        <div class="hint" id="hint">点击「开始新游戏」创建牌局，再翻开卡片配对。</div>
+      </div>
+
+      <div class="panel">
+        <h3 style="margin:0 0 8px;font-size:15px">排行榜（当前难度）</h3>
+        <div id="leaderboard"><div class="empty">加载中…</div></div>
+      </div>
+    </section>
+
+    <!-- ============ 数独 ============ -->
+    <section id="view-sudoku" class="view" hidden>
+      <header>
+        <h1>数独</h1>
+        <p>标准 9×9 数独：每行、每列、每个 3×3 宫内 1–9 各出现一次。</p>
+      </header>
+
+      <div class="panel">
+        <div class="row">
+          <label>难度：</label>
+          <div class="diff" id="sudokuDiffButtons">
+            <button data-diff="easy" class="active">简单</button>
+            <button data-diff="medium">中等</button>
+            <button data-diff="hard">困难</button>
+          </div>
+          <button id="sudokuNewGame">新游戏</button>
+        </div>
+        <div class="stats" id="sudokuStats">
+          <div>状态 <b id="sStStatus">—</b></div>
+          <div>用时 <b id="sStTime">0:00</b></div>
+          <div>提示 <b id="sStHints">3</b></div>
+          <div>笔记 <b id="sStNotes">关</b></div>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button id="sBtnNotes" class="ghost">笔记模式</button>
+          <button id="sBtnUndo" class="ghost">撤销</button>
+          <button id="sBtnErase" class="ghost">擦除</button>
+          <button id="sBtnHint" class="ghost">提示</button>
+          <button id="sBtnPause" class="ghost">暂停</button>
+          <button id="sBtnMistakes" class="ghost">错误高亮</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="sudoku-wrap">
+          <div class="sudoku-grid" id="sudokuGrid"></div>
+          <div class="sudoku-mask" id="sudokuMask" hidden>已暂停</div>
+        </div>
+        <div class="sudoku-numpad" id="sudokuNumpad"></div>
+        <div class="hint" id="sudokuHint">选择难度后点击「新游戏」开始。键盘：方向键移动，1–9 填数，退格/删除擦除，N 切换笔记。手机可用下方数字键盘填数。</div>
+      </div>
+    </section>
+  </div>
+
   <div class="toast" id="toast"></div>
+  <div class="overlay" id="sudokuOverlay" hidden>
+    <div class="card-box">
+      <h2 id="sudokuOverlayTitle">完成 🎉</h2>
+      <p id="sudokuOverlayBody"></p>
+      <button id="sudokuOverlayBtn">再来一局</button>
+    </div>
+  </div>
 
   <script>
-    // 同源部署：直接相对路径调用本服务的 API
-    const EMOJI = ['🍎','🍌','🍇','🍊','🍓','🍉','🍒','🥝','🍍','🥥','🍋','🍑'];
-    let state = { gameId: null, difficulty: 'easy', cards: [], moves: 0, status: null, timer: null, startAt: 0 };
-
+    // ============================================================
+    // 共享工具
+    // ============================================================
     const $ = (id) => document.getElementById(id);
     function toast(msg) {
       const t = $('toast');
@@ -123,109 +279,625 @@
       toast._t = setTimeout(() => t.classList.remove('show'), 2000);
     }
 
-    function emojiFor(value, index) {
-      const n = value ? parseInt(value.slice(1), 10) : index;
-      return EMOJI[n % EMOJI.length];
-    }
-
-    function renderBoard() {
-      const board = $('board');
-      board.style.gridTemplateColumns = `repeat(${Math.ceil(Math.sqrt(state.cards.length))}, 86px)`;
-      board.innerHTML = '';
-      state.cards.forEach((c, i) => {
-        const el = document.createElement('div');
-        el.className = 'card ' + (c.matched ? 'matched' : (c.faceUp ? 'up' : 'back'));
-        el.textContent = (c.faceUp || c.matched) ? emojiFor(c.value, i) : '';
-        el.onclick = () => flip(c.id);
-        board.appendChild(el);
-      });
-      $('stMoves').textContent = state.moves;
-      $('stStatus').textContent = state.status === 'completed' ? '已完成 🎉' : (state.status || '—');
-    }
-
-    function tick() {
-      const s = ((Date.now() - state.startAt) / 1000);
-      $('stTime').textContent = s.toFixed(1) + 's';
-    }
-
-    async function newGame() {
-      const res = await fetch('/api/v1/games', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ playerId: 'demo-' + Math.random().toString(36).slice(2, 8), difficulty: state.difficulty })
-      });
-      if (!res.ok) return toast('建局失败：' + res.status);
-      const g = await res.json();
-      state.gameId = g.gameId;
-      state.cards = g.cards;
-      state.moves = 0;
-      state.status = g.status;
-      state.startAt = Date.now();
-      clearInterval(state.timer);
-      state.timer = setInterval(tick, 100);
-      renderBoard();
-      $('hint').textContent = '翻两张卡，配对成功会保留，失败会翻回。';
-      toast('新牌局已创建');
-    }
-
-    async function flip(cardId) {
-      if (!state.gameId || state.status === 'completed') return;
-      const res = await fetch(`/api/v1/games/${state.gameId}/flip`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cardId })
-      });
-      if (!res.ok) {
-        const e = await res.json().catch(() => ({}));
-        return toast((e.error || '翻牌失败') + ' ' + res.status);
-      }
-      const r = await res.json();
-      state.cards = r.cards;
-      state.moves = r.moves;
-      state.status = r.status;
-      renderBoard();
-      if (r.gameCompleted) {
-        clearInterval(state.timer);
-        tick();
-        $('hint').textContent = '全部配对完成！正在结算…';
-        toast('完成！步数 ' + r.moves);
-        await complete();
-      }
-    }
-
-    async function complete() {
-      const res = await fetch(`/api/v1/games/${state.gameId}/complete`, { method: 'POST' });
-      if (res.ok) {
-        toast('已结算并计入排行榜');
-        loadLeaderboard();
-      }
-    }
-
-    async function loadLeaderboard() {
-      const res = await fetch(`/api/v1/leaderboard?difficulty=${state.difficulty}`);
-      if (!res.ok) { $('leaderboard').innerHTML = '<div class="empty">加载失败</div>'; return; }
-      const data = await res.json();
-      const box = $('leaderboard');
-      if (!data.entries || !data.entries.length) {
-        box.innerHTML = '<div class="empty">暂无成绩，玩一局吧。</div>';
-        return;
-      }
-      box.innerHTML = '<table><thead><tr><th>#</th><th>玩家</th><th>步数</th><th>用时</th><th>完成时间</th></tr></thead><tbody>' +
-        data.entries.map((e, i) => `<tr><td>${i + 1}</td><td>${e.playerId}</td><td>${e.moves}</td><td>${(e.durationMs / 1000).toFixed(1)}s</td><td>${new Date(e.completedAt).toLocaleTimeString('zh-CN')}</td></tr>`).join('') +
-        '</tbody></table>';
-    }
-
-    document.querySelectorAll('#diffButtons button').forEach(btn => {
+    // 顶部导航切换
+    const views = { memory: $('view-memory'), sudoku: $('view-sudoku') };
+    document.querySelectorAll('.tabs button').forEach(btn => {
       btn.onclick = () => {
-        document.querySelectorAll('#diffButtons button').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.tabs button').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
-        state.difficulty = btn.dataset.diff;
-        loadLeaderboard();
+        const v = btn.dataset.view;
+        Object.entries(views).forEach(([k, el]) => { el.hidden = k !== v; });
       };
     });
 
-    $('newGame').onclick = newGame;
-    loadLeaderboard();
+    // ============================================================
+    // 记忆卡片（翻牌配对）
+    // ============================================================
+    (function memoryCard() {
+      const EMOJI = ['🍎','🍌','🍇','🍊','🍓','🍉','🍒','🥝','🍍','🥥','🍋','🍑'];
+      let state = { gameId: null, difficulty: 'easy', cards: [], moves: 0, status: null, timer: null, startAt: 0 };
+
+      function emojiFor(value, index) {
+        const n = value ? parseInt(value.slice(1), 10) : index;
+        return EMOJI[n % EMOJI.length];
+      }
+
+      function renderBoard() {
+        const board = $('board');
+        board.style.gridTemplateColumns = `repeat(${Math.ceil(Math.sqrt(state.cards.length))}, 86px)`;
+        board.innerHTML = '';
+        state.cards.forEach((c, i) => {
+          const el = document.createElement('div');
+          el.className = 'card ' + (c.matched ? 'matched' : (c.faceUp ? 'up' : 'back'));
+          el.textContent = (c.faceUp || c.matched) ? emojiFor(c.value, i) : '';
+          el.onclick = () => flip(c.id);
+          board.appendChild(el);
+        });
+        $('stMoves').textContent = state.moves;
+        $('stStatus').textContent = state.status === 'completed' ? '已完成 🎉' : (state.status || '—');
+      }
+
+      function tick() {
+        const s = ((Date.now() - state.startAt) / 1000);
+        $('stTime').textContent = s.toFixed(1) + 's';
+      }
+
+      async function newGame() {
+        const res = await fetch('/api/v1/games', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ playerId: 'demo-' + Math.random().toString(36).slice(2, 8), difficulty: state.difficulty })
+        });
+        if (!res.ok) return toast('建局失败：' + res.status);
+        const g = await res.json();
+        state.gameId = g.gameId;
+        state.cards = g.cards;
+        state.moves = 0;
+        state.status = g.status;
+        state.startAt = Date.now();
+        clearInterval(state.timer);
+        state.timer = setInterval(tick, 100);
+        renderBoard();
+        $('hint').textContent = '翻两张卡，配对成功会保留，失败会翻回。';
+        toast('新牌局已创建');
+      }
+
+      async function flip(cardId) {
+        if (!state.gameId || state.status === 'completed') return;
+        const res = await fetch(`/api/v1/games/${state.gameId}/flip`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cardId })
+        });
+        if (!res.ok) {
+          const e = await res.json().catch(() => ({}));
+          return toast((e.error || '翻牌失败') + ' ' + res.status);
+        }
+        const r = await res.json();
+        state.cards = r.cards;
+        state.moves = r.moves;
+        state.status = r.status;
+        renderBoard();
+        if (r.gameCompleted) {
+          clearInterval(state.timer);
+          tick();
+          $('hint').textContent = '全部配对完成！正在结算…';
+          toast('完成！步数 ' + r.moves);
+          await complete();
+        }
+      }
+
+      async function complete() {
+        const res = await fetch(`/api/v1/games/${state.gameId}/complete`, { method: 'POST' });
+        if (res.ok) {
+          toast('已结算并计入排行榜');
+          loadLeaderboard();
+        }
+      }
+
+      async function loadLeaderboard() {
+        const res = await fetch(`/api/v1/leaderboard?difficulty=${state.difficulty}`);
+        if (!res.ok) { $('leaderboard').innerHTML = '<div class="empty">加载失败</div>'; return; }
+        const data = await res.json();
+        const box = $('leaderboard');
+        if (!data.entries || !data.entries.length) {
+          box.innerHTML = '<div class="empty">暂无成绩，玩一局吧。</div>';
+          return;
+        }
+        box.innerHTML = '<table><thead><tr><th>#</th><th>玩家</th><th>步数</th><th>用时</th><th>完成时间</th></tr></thead><tbody>' +
+          data.entries.map((e, i) => `<tr><td>${i + 1}</td><td>${e.playerId}</td><td>${e.moves}</td><td>${(e.durationMs / 1000).toFixed(1)}s</td><td>${new Date(e.completedAt).toLocaleTimeString('zh-CN')}</td></tr>`).join('') +
+          '</tbody></table>';
+      }
+
+      document.querySelectorAll('#diffButtons button').forEach(btn => {
+        btn.onclick = () => {
+          document.querySelectorAll('#diffButtons button').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          state.difficulty = btn.dataset.diff;
+          loadLeaderboard();
+        };
+      });
+
+      $('newGame').onclick = newGame;
+      loadLeaderboard();
+    })();
+
+    // ============================================================
+    // 数独
+    // ============================================================
+    (function sudoku() {
+      const LS_KEY = 'sudoku-progress';
+      const HINTS_DEFAULT = 3;
+      const DIFF_LABEL = { easy: '简单', medium: '中等', hard: '困难' };
+
+      const state = {
+        puzzleId: null,
+        difficulty: 'easy',
+        board: [],        // 81 个 number，0 表示空
+        solution: [],     // 81 个 number
+        givens: [],       // 81 个 boolean
+        notes: [],        // 81 个 number[]
+        selected: null,
+        notesMode: false,
+        mistakesOn: false,
+        elapsedMs: 0,
+        paused: false,
+        running: false,
+        completed: false,
+        hintsLeft: HINTS_DEFAULT,
+        history: [],      // { index, prevValue, prevNotes }
+        runStartAt: null, // 本次连续计时起点（毫秒时间戳），null 表示未在计时
+        frozenMs: 0,      // 暂停/恢复前已累计的冻结毫秒数
+      };
+
+      function emptyNotes() {
+        return Array.from({ length: 81 }, () => []);
+      }
+
+      function resetState() {
+        state.puzzleId = null;
+        state.board = [];
+        state.solution = [];
+        state.givens = [];
+        state.notes = emptyNotes();
+        state.selected = null;
+        state.notesMode = false;
+        state.elapsedMs = 0;
+        state.paused = false;
+        state.running = false;
+        state.completed = false;
+        state.hintsLeft = HINTS_DEFAULT;
+        state.history = [];
+        state.runStartAt = null;
+        state.frozenMs = 0;
+      }
+
+      function fmtTime(ms) {
+        const s = Math.floor(ms / 1000);
+        const m = Math.floor(s / 60);
+        return `${m}:${String(s % 60).padStart(2, '0')}`;
+      }
+
+      // ---- localStorage 进度 ----
+      function saveProgress() {
+        if (!state.running && !state.completed) return;
+        try {
+          localStorage.setItem(LS_KEY, JSON.stringify({
+            puzzleId: state.puzzleId,
+            difficulty: state.difficulty,
+            board: state.board,
+            solution: state.solution,
+            givens: state.givens,
+            notes: state.notes,
+            elapsedMs: state.elapsedMs,
+            paused: state.paused,
+            completed: state.completed,
+            hintsLeft: state.hintsLeft,
+            mistakesOn: state.mistakesOn,
+            history: state.history.slice(-200),
+          }));
+        } catch (_) { /* 存储不可用时忽略 */ }
+      }
+
+      function loadProgress() {
+        try {
+          const raw = localStorage.getItem(LS_KEY);
+          if (!raw) return false;
+          const d = JSON.parse(raw);
+          if (!Array.isArray(d.board) || d.board.length !== 81) return false;
+          if (!Array.isArray(d.solution) || d.solution.length !== 81) return false;
+          if (!Array.isArray(d.notes) || d.notes.length !== 81) return false;
+          if (!Array.isArray(d.givens) || d.givens.length !== 81) return false;
+          if (!d.board.every((v) => Number.isInteger(v) && v >= 0 && v <= 9)) return false;
+          if (!d.solution.every((v) => Number.isInteger(v) && v >= 1 && v <= 9)) return false;
+          if (!d.givens.every((v) => typeof v === 'boolean')) return false;
+          // 单向一致性：给定格必然有值（不可被擦除）；非给定格允许有用户填入值
+          if (!d.givens.every((v, i) => !v || d.board[i] !== 0)) return false;
+          if (!d.notes.every((n) => Array.isArray(n) && n.every((v) => Number.isInteger(v) && v >= 1 && v <= 9))) return false;
+          // 难度必须是三档之一，否则丢弃
+          if (d.difficulty !== 'easy' && d.difficulty !== 'medium' && d.difficulty !== 'hard') return false;
+          state.puzzleId = d.puzzleId;
+          state.difficulty = d.difficulty;
+          state.board = d.board;
+          state.solution = d.solution;
+          state.givens = d.givens;
+          state.notes = d.notes.map((n) => n.slice());
+          state.elapsedMs = Number(d.elapsedMs) || 0;
+          state.paused = !!d.paused;
+          state.completed = !!d.completed;
+          state.hintsLeft = Number.isInteger(d.hintsLeft) ? d.hintsLeft : HINTS_DEFAULT;
+          state.mistakesOn = !!d.mistakesOn;
+          // 撤销历史：校验结构，非法项丢弃；最多保留 200 条
+          state.history = Array.isArray(d.history)
+            ? d.history.filter((h) =>
+                h && Number.isInteger(h.index) && h.index >= 0 && h.index < 81 &&
+                Array.isArray(h.prevNotes) && h.prevNotes.every((v) => Number.isInteger(v) && v >= 1 && v <= 9)
+              ).slice(-200)
+            : [];
+          state.running = !state.completed;
+          // 选中格默认为第一个空格（S3：恢复后 selected 不再为空）
+          const firstEmpty = state.board.indexOf(0);
+          state.selected = firstEmpty >= 0 ? firstEmpty : null;
+          // 计时起点重置：runStartAt 不入存；恢复后若未暂停/未完成则从当前继续计时
+          state.frozenMs = state.elapsedMs;
+          state.runStartAt = (!state.paused && !state.completed) ? Date.now() : null;
+          return true;
+        } catch (_) {
+          return false;
+        }
+      }
+
+      function clearProgress() {
+        try { localStorage.removeItem(LS_KEY); } catch (_) {}
+      }
+
+      // ---- 新游戏 ----
+      async function newGame() {
+        const res = await fetch('/api/v1/sudoku/puzzles', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ difficulty: state.difficulty })
+        });
+        if (!res.ok) return toast('生成失败：' + res.status);
+        const p = await res.json();
+        resetState();
+        state.puzzleId = p.puzzleId;
+        state.difficulty = p.difficulty;
+        state.board = p.board.slice();
+        state.solution = p.solution.slice();
+        state.givens = p.board.map((v) => v !== 0);
+        state.notes = emptyNotes();
+        state.selected = p.board.indexOf(0);
+        state.running = true;
+        state.paused = false;
+        state.completed = false;
+        state.hintsLeft = HINTS_DEFAULT;
+        state.elapsedMs = 0;
+        state.frozenMs = 0;
+        state.runStartAt = Date.now();
+        clearProgress();
+        renderAll();
+        saveProgress();
+        $('sudokuHint').textContent = '键盘：方向键移动，1–9 填数，退格/删除擦除，N 切换笔记。';
+        toast(`已创建「${DIFF_LABEL[p.difficulty]}」数独`);
+      }
+
+      // ---- 渲染 ----
+      function renderStats() {
+        $('sStStatus').textContent = state.completed ? '已完成 🎉' : (state.paused ? '已暂停' : (state.running ? '进行中' : '—'));
+        $('sStTime').textContent = fmtTime(state.elapsedMs);
+        $('sStHints').textContent = state.hintsLeft;
+        $('sStNotes').textContent = state.notesMode ? '开' : '关';
+        $('sBtnNotes').classList.toggle('on', state.notesMode);
+        $('sBtnMistakes').classList.toggle('on', state.mistakesOn);
+        $('sBtnPause').textContent = state.paused ? '继续' : '暂停';
+        $('sudokuMask').hidden = !state.paused;
+      }
+
+      function renderNumpad() {
+        const pad = $('sudokuNumpad');
+        pad.innerHTML = '';
+        for (let n = 1; n <= 9; n++) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.textContent = String(n);
+          btn.setAttribute('aria-label', '填入 ' + n);
+          btn.onclick = () => { setValue(state.selected, n); };
+          pad.appendChild(btn);
+        }
+        const eraseBtn = document.createElement('button');
+        eraseBtn.type = 'button';
+        eraseBtn.className = 'numpad-erase';
+        eraseBtn.textContent = '擦除';
+        eraseBtn.setAttribute('aria-label', '擦除当前格');
+        eraseBtn.onclick = () => { erase(state.selected); };
+        pad.appendChild(eraseBtn);
+      }
+
+      function peersOf(i) {
+        const r = Math.floor(i / 9), c = i % 9;
+        const br = Math.floor(r / 3) * 3, bc = Math.floor(c / 3) * 3;
+        const set = new Set();
+        for (let k = 0; k < 9; k++) {
+          set.add(r * 9 + k);
+          set.add(k * 9 + c);
+        }
+        for (let x = br; x < br + 3; x++) for (let y = bc; y < bc + 3; y++) set.add(x * 9 + y);
+        set.delete(i);
+        return set;
+      }
+
+      function renderGrid() {
+        const grid = $('sudokuGrid');
+        grid.innerHTML = '';
+        const sel = state.selected;
+        const selValue = sel != null ? state.board[sel] : 0;
+        const peers = sel != null ? peersOf(sel) : new Set();
+
+        for (let i = 0; i < 81; i++) {
+          const el = document.createElement('div');
+          el.className = 'sudoku-cell';
+          // 3x3 宫横向分隔线（第 19~27、46~54 格底部加粗，即行 2、5 底部）
+          const r = Math.floor(i / 9);
+          if (r === 2 || r === 5) el.classList.add('bold-b');
+
+          const v = state.board[i];
+          if (state.givens[i]) el.classList.add('given');
+
+          // 选中与同数高亮
+          if (sel != null) {
+            if (i === sel) el.classList.add('selected');
+            else if (peers.has(i)) el.classList.add('peer');
+            if (selValue !== 0 && v !== 0 && v === selValue && i !== sel) el.classList.add('same-num');
+          }
+
+          // 冲突高亮（实时，始终开启）：选中格值与同行/列/宫其他格重复
+          if (sel != null && selValue !== 0 && v === selValue && peers.has(i) && i !== sel) {
+            el.classList.add('conflict');
+          }
+          if (sel != null && selValue !== 0 && i === sel && sel !== null && !state.givens[i]) {
+            // 选中格自身是否与 peer 冲突
+            let dup = false;
+            peers.forEach((p) => { if (state.board[p] === selValue) dup = true; });
+            if (dup) el.classList.add('conflict');
+          }
+
+          // 错误高亮（可开关，默认关）：与解不符
+          if (state.mistakesOn && !state.givens[i] && v !== 0 && v !== state.solution[i]) {
+            el.classList.add('error');
+          }
+
+          // 内容：数值或候选笔记
+          if (v !== 0) {
+            el.textContent = v;
+          } else if (state.notes[i] && state.notes[i].length) {
+            const box = document.createElement('div');
+            box.className = 'notes';
+            for (let n = 1; n <= 9; n++) {
+              const span = document.createElement('span');
+              if (!state.notes[i].includes(n)) span.className = 'empty';
+              span.textContent = n;
+              box.appendChild(span);
+            }
+            el.appendChild(box);
+          }
+
+          el.onclick = () => { select(i); };
+          grid.appendChild(el);
+        }
+        renderStats();
+      }
+
+      function renderAll() {
+        renderGrid();
+        updateSudokuDiffButtons();
+        renderNumpad();
+      }
+
+      function updateSudokuDiffButtons() {
+        document.querySelectorAll('#sudokuDiffButtons button').forEach(b => {
+          b.classList.toggle('active', b.dataset.diff === state.difficulty);
+        });
+      }
+
+      function select(i) {
+        if (i < 0 || i > 80) return;
+        state.selected = i;
+        renderGrid();
+      }
+
+      // ---- 操作 ----
+      function pushHistory(index, prevValue, prevNotes) {
+        state.history.push({ index, prevValue, prevNotes: prevNotes.slice() });
+        if (state.history.length > 200) state.history.shift();
+      }
+
+      function setValue(i, v) {
+        if (i == null || state.givens[i] || state.paused || state.completed) return;
+        const prevValue = state.board[i];
+        const prevNotes = state.notes[i].slice();
+        if (state.notesMode) {
+          // 笔记模式：切换候选数（无值的格子才可记笔记）
+          if (state.board[i] !== 0) return;
+          const notes = state.notes[i];
+          const idx = notes.indexOf(v);
+          if (idx >= 0) notes.splice(idx, 1);
+          else notes.push(v);
+          notes.sort((a, b) => a - b);
+          pushHistory(i, prevValue, prevNotes);
+        } else {
+          if (state.board[i] === v) return;
+          state.board[i] = v;
+          state.notes[i] = []; // 填入正式数字后清除候选
+          pushHistory(i, prevValue, prevNotes);
+        }
+        renderGrid();
+        saveProgress();
+        checkComplete();
+      }
+
+      function erase(i) {
+        if (i == null || state.givens[i] || state.paused || state.completed) return;
+        if (state.board[i] === 0 && state.notes[i].length === 0) return;
+        const prevValue = state.board[i];
+        const prevNotes = state.notes[i].slice();
+        state.board[i] = 0;
+        state.notes[i] = [];
+        pushHistory(i, prevValue, prevNotes);
+        renderGrid();
+        saveProgress();
+      }
+
+      function undo() {
+        if (state.paused || state.completed) return;
+        const entry = state.history.pop();
+        if (!entry) return toast('没有可撤销的操作');
+        state.board[entry.index] = entry.prevValue;
+        state.notes[entry.index] = entry.prevNotes.slice();
+        state.selected = entry.index;
+        renderGrid();
+        saveProgress();
+      }
+
+      function hint() {
+        if (state.paused || state.completed) return;
+        if (state.hintsLeft <= 0) return toast('提示次数已用完');
+        // 优先给选中格提示；否则找第一个空格或错误格
+        let target = state.selected;
+        if (target == null || state.board[target] === state.solution[target]) {
+          target = -1;
+          for (let i = 0; i < 81; i++) {
+            if (state.board[i] !== state.solution[i]) { target = i; break; }
+          }
+        }
+        if (target < 0) return toast('已经全部正确');
+        const prevValue = state.board[target];
+        const prevNotes = state.notes[target].slice();
+        state.board[target] = state.solution[target];
+        state.notes[target] = [];
+        state.hintsLeft -= 1;
+        pushHistory(target, prevValue, prevNotes);
+        state.selected = target;
+        renderGrid();
+        saveProgress();
+        toast(`提示：已填入 ${state.solution[target]}`);
+        checkComplete();
+      }
+
+      function togglePause() {
+        if (!state.running || state.completed) return;
+        state.paused = !state.paused;
+        if (state.paused) {
+          // 暂停：把当前运行段累计进 frozenMs，并冻结显示值
+          if (state.runStartAt != null) {
+            state.frozenMs += Date.now() - state.runStartAt;
+            state.runStartAt = null;
+          }
+          state.elapsedMs = state.frozenMs;
+        } else {
+          // 继续：从当前冻结值出发重新计时
+          state.runStartAt = Date.now();
+        }
+        renderGrid();
+        saveProgress();
+      }
+
+      function toggleNotes() {
+        state.notesMode = !state.notesMode;
+        renderStats();
+      }
+
+      function toggleMistakes() {
+        state.mistakesOn = !state.mistakesOn;
+        renderGrid();
+        saveProgress();
+      }
+
+      function checkComplete() {
+        if (state.completed) return;
+        const done = state.board.every((v, i) => v === state.solution[i]);
+        if (done) {
+          if (state.runStartAt != null) {
+            state.frozenMs += Date.now() - state.runStartAt;
+            state.runStartAt = null;
+          }
+          state.elapsedMs = state.frozenMs;
+          state.completed = true;
+          state.running = false;
+          state.paused = false;
+          renderGrid();
+          clearProgress();
+          const hintsUsed = HINTS_DEFAULT - state.hintsLeft;
+          $('sudokuOverlayTitle').textContent = '完成 🎉';
+          $('sudokuOverlayBody').textContent = `难度：${DIFF_LABEL[state.difficulty]} · 用时：${fmtTime(state.elapsedMs)} · 提示使用：${hintsUsed} 次`;
+          $('sudokuOverlay').hidden = false;
+        }
+      }
+
+      // ---- 键盘 ----
+      function onKey(e) {
+        if (views.sudoku.hidden) return;
+        if (state.completed) return;
+        const key = e.key;
+        if (key >= '1' && key <= '9') {
+          e.preventDefault();
+          setValue(state.selected, Number(key));
+        } else if (key === 'Backspace' || key === 'Delete' || key === '0') {
+          e.preventDefault();
+          erase(state.selected);
+        } else if (key === 'ArrowUp' || key === 'ArrowDown' || key === 'ArrowLeft' || key === 'ArrowRight') {
+          e.preventDefault();
+          moveSelection(key);
+        } else if (key === 'n' || key === 'N') {
+          e.preventDefault();
+          toggleNotes();
+        } else if (key === 'u' || key === 'U') {
+          e.preventDefault();
+          undo();
+        } else if (key === 'h' || key === 'H') {
+          e.preventDefault();
+          hint();
+        } else if (key === 'p' || key === 'P') {
+          e.preventDefault();
+          togglePause();
+        }
+      }
+
+      function moveSelection(dir) {
+        if (state.selected == null) { select(0); return; }
+        const r = Math.floor(state.selected / 9), c = state.selected % 9;
+        let nr = r, nc = c;
+        if (dir === 'ArrowUp') nr = Math.max(0, r - 1);
+        else if (dir === 'ArrowDown') nr = Math.min(8, r + 1);
+        else if (dir === 'ArrowLeft') nc = Math.max(0, c - 1);
+        else if (dir === 'ArrowRight') nc = Math.min(8, c + 1);
+        select(nr * 9 + nc);
+      }
+
+      // ---- 计时 ----
+      // 用绝对时间差（frozenMs + (Date.now() - runStartAt)）计算，而非固定间隔累加，
+      // 避免浏览器后台节流导致计时漂移（S4）。frozenMs 为暂停/恢复前累计值。
+      setInterval(() => {
+        if (state.running && !state.paused && !state.completed && state.runStartAt != null) {
+          state.elapsedMs = state.frozenMs + (Date.now() - state.runStartAt);
+          renderStats();
+          saveProgress();
+        }
+      }, 500);
+
+      // ---- 绑定 ----
+      document.querySelectorAll('#sudokuDiffButtons button').forEach(btn => {
+        btn.onclick = () => {
+          state.difficulty = btn.dataset.diff;
+          updateSudokuDiffButtons();
+        };
+      });
+      $('sudokuNewGame').onclick = newGame;
+      $('sBtnNotes').onclick = toggleNotes;
+      $('sBtnUndo').onclick = undo;
+      $('sBtnErase').onclick = () => erase(state.selected);
+      $('sBtnHint').onclick = hint;
+      $('sBtnPause').onclick = togglePause;
+      $('sBtnMistakes').onclick = toggleMistakes;
+      $('sudokuOverlayBtn').onclick = () => {
+        $('sudokuOverlay').hidden = true;
+        newGame();
+      };
+      document.addEventListener('keydown', onKey);
+
+      // ---- 初始化：恢复进度或等待开始 ----
+      resetState();
+      if (!loadProgress()) {
+        clearProgress(); // 非法存档：丢弃，避免反复失败
+        renderAll();
+      } else {
+        updateSudokuDiffButtons();
+        renderGrid();
+        renderNumpad();
+        $('sudokuHint').textContent = '已恢复上次进度，继续挑战吧。';
+        toast('已恢复上次进度');
+      }
+    })();
   </script>
 </body>
 </html>

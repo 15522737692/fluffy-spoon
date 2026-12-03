@@ -1,11 +1,11 @@
-# 测试验证报告 — 记忆卡片（翻牌配对）后端
+# 测试验证报告 — 数独（Sudoku）网页小游戏（与记忆卡片同站）
 
 ## 1. 节点与范围
 
 - **执行角色**：测试验证（后端服务、数据与 API）
-- **验证对象**：`/workspace` 工作区交付物（未绑定仓库，实现节点就地新建交付）
-- **验证依据**：`requirement.md` 的 AC-1~AC-14 验收标准、`design.md` 验证计划、`review.md` 独立评审结论
-- **验证方式**：真实执行构建、测试套件、以及端到端（启动真实服务 + curl/fetch）场景，非采信自述
+- **验证对象**：`./fluffy-spoon` 仓库（工作区为事实来源）
+- **验证依据**：`requirement.md` 的 AC-1~AC-21 验收标准、`design.md` 验证计划、`review.md` 独立评审结论
+- **验证方式**：真实执行构建、测试套件、端到端（启动真实服务 + curl/Node 探针），以及真实 Chromium（Playwright MCP）前端走查，**非采信上游自述**
 
 ## 2. 环境
 
@@ -13,60 +13,77 @@
 |---|---|
 | Node | v20.20.2 |
 | npm | 10.8.2 |
-| TypeScript | tsc（tsconfig 严格模式） |
+| TypeScript | tsc 5.5（tsconfig 严格模式） |
 | 框架 | Fastify 4.x + 内存数据层（InMemoryDatabase） |
+| 浏览器 | 真实 Chromium（agentflow-browser，Playwright MCP） |
 
 ## 3. 构建与测试结果（真实执行）
 
 | 命令 | 退出码 | 结果 |
 |---|---|---|
 | `npm run build`（`tsc -p tsconfig.json`） | 0 | 通过，无类型错误 |
-| `npm test`（`npm run build && node --test dist/test/app.test.js`） | 0 | **25/25 通过，0 失败**（AC-1~AC-14 + buildCards + 回归-1~回归-5） |
+| `npm test`（`build` + `node --test dist/test/`） | 0 | **42/42 通过，0 失败**（25 记忆卡片 + 17 数独） |
 
-测试明细（TAP）：`# tests 25 / # pass 25 / # fail 0`，覆盖需求 AC-1~AC-14 逐条映射。
+测试明细（TAP）：`# tests 42 / # pass 42 / # fail 0 / # cancelled 0 / # skipped 0`。数独 17 项覆盖 AC-2~AC-10 及纯函数（solve / countSolutions / validate / generatePuzzle / isComplete / findFirstConflict）。
 
-## 4. 端到端验证（`node dist/src/main.js`，PORT=3999，默认配置限流开启）
+## 4. 端到端验证（`node dist/src/main.js`，PORT=3999）
 
-真实启动服务，逐项 curl/fetch，结果如下：
+### 4.1 端点 smoke
 
 | # | 场景 | 预期 | 实测 |
 |---|---|---|---|
 | 1 | `GET /healthz` | 200 | ✅ 200 `{"status":"ok"}` |
-| 2 | `POST /api/v1/games`（easy, seed=7） | 201，12 卡，value 全 null | ✅ 201，12 卡，`value` 全 `null` |
-| 3 | 中/难档位卡数 | 16 / 24 | ✅（见测试 AC-2 中/难档位） |
-| 4 | 非法难度 | 400 | ✅ 400 `INVALID_DIFFICULTY` |
-| 5 | 相同 seed 牌面可复现 | 相同 | ✅（测试 AC-2 核心函数层验证） |
-| 6 | 翻 6 对至完成 | `matched=true` 逐对，`moves` 1→6，末态 `completed` | ✅ `moves=6`，`status=completed`，`completedAt` 已置 |
-| 7 | 状态查询 | 200，含 cards/status/moves/completedAt | ✅ 200，`status=completed` |
-| 8 | `POST /complete` ×2（幂等） | 两次 200 且响应一致，榜单仅 1 条 | ✅ 两次 200，响应字节级一致（`moves=6, durationMs=25`） |
-| 9 | `GET /leaderboard?difficulty=easy` | 仅 1 条，rank 排序正确 | ✅ 1 条 `{rank:1, moves:6, ...}` |
-| 10 | 完成后翻牌 | 400 | ✅ 400 `GAME_ALREADY_COMPLETED` |
-| 11 | 翻不属于本局的卡（进行中局） | 400 | ✅ 400 `CARD_NOT_IN_GAME` |
-| 12 | 不存在的牌局查询 | 404 | ✅ 404 `GAME_NOT_FOUND` |
-| 13 | 未完成结算 | 400 | ✅ 400 `GAME_NOT_COMPLETED` |
-| 14 | 非法 limit | 400 | ✅ 400 `INVALID_LIMIT` |
-| 15 | 排行榜缺 difficulty | 400 | ✅ 400 `INVALID_DIFFICULTY` |
-| 16 | 130 次同 IP 连发 `/healthz` | 触发 429 且进程存活 | ✅ 91×200 + 39×429（窗口计数含此前请求，无 other 状态码），进程存活 |
+| 2 | `POST /sudoku/puzzles`（easy, seed=7） | 201，clues 落 40–45 | ✅ 201，`clues=42`，board/solution 各 81 长，puzzleId 存在 |
+| 3 | `POST /sudoku/puzzles`（hard，无 seed） | 201，clues 落 27–32 | ✅ 201，`clues=30` |
+| 4 | 非法难度 | 400 `INVALID_DIFFICULTY` | ✅ 400 |
+| 5 | `POST /sudoku/validate` 合法完整解 | 200 `valid:true` | ✅ `{"valid":true}` |
+| 6 | `POST /sudoku/validate` 挖一格 | 200 `NOT_FULL` | ✅ `{"valid":false,"reason":"NOT_FULL"}` |
+| 7 | `POST /sudoku/validate` 非法盘面（3 长） | 400 `INVALID_BOARD` | ✅ 400 |
 
-**日志核验**：全链路仅 `level:40` 的 `bad request` 告警（INVALID_DIFFICULTY / INVALID_LIMIT，属预期 400 路径）；无 `FST_ERR`、无未处理异常、无崩溃。
+### 4.2 唯一解回归（额外探针，非采信）
 
-## 5. 上轮评审残留缺陷核验
+对 easy/medium/hard 三档各 2000 个 seed 调 `generatePuzzle` + `countSolutions`：
+
+```
+{ fallback: 0, outOfRange: 0, nonUnique: 0, maxMs: 78 }
+```
+
+- fallback=0（从未触发 81-clue 兜底）、outOfRange=0（clues 全部落各自区间）、nonUnique=0（所有题目唯一解）。
+- 单次生成最慢 78ms，无性能问题。
+
+## 5. 前端实测（真实 Chromium，PORT=3999）
+
+| AC | 实测结果 |
+|---|---|
+| AC-11 站点入口 | 根路径标题「小游戏合集 · 记忆卡片 / 数独」；导航含「记忆卡片」「数独」两个 tab，切换正常、共享主题（CSS 变量） |
+| AC-12 选格与填数 | 鼠标点选格 → 点 numpad「7」填 cell1=7（与 solution 一致）；方向键右移 cell1→cell2；键盘「9」填 cell2；退格/擦除正常 |
+| AC-13 候选数（笔记） | `N` 切换「笔记：开」；点 numpad「3」在 cell2 记笔记 `notes[2]=[3]`；填入正式数字后候选自动清空 |
+| AC-14 冲突高亮 | cell3 填 7（与 cell1 同行重复）→ `.conflict` 命中 4 格（1/3/23/75） |
+| AC-15 错误高亮 | 默认关；开启「错误高亮」后 `.error` 命中 cell3（与解 9 不符） |
+| AC-16 撤销 | 填 9 后按 `U`，cell2 恢复空，history 计数回退 |
+| AC-17 提示 | `H` 后 cell2 填入正确值 1，提示 3→2 |
+| AC-18 暂停/继续 | 暂停后遮罩 `display:flex`、状态「已暂停」、按钮变「继续」、计时冻结（elapsedMs 停止增长）；继续后遮罩 `display:none`、状态「进行中」 |
+| AC-19 完成结算 | 补齐盘面后状态「已完成 🎉」，结算层显示「难度：简单 · 用时：0:58 · 提示使用：0 次」，localStorage 清空 |
+| AC-20 进度恢复 | 刷新后恢复 board（cell3=7）、hintsLeft=2、history=4 条、mistakesOn=true、selected=首个空格（cell6） |
+| 损坏存档 | 暂停态注入 `solution[0]=0` 后刷新 → localStorage 清空（`null`）、状态回「—」、提示回 3（**S2 生效**） |
+| AC-21 响应式 | 375px 视口 `scrollWidth===clientWidth`（360），无横向溢出，numpad 触摸填数正常 |
+
+## 6. 上轮评审残留核验
 
 | 残留项 | 结论 |
 |---|---|
-| MEDIUM-1 `cardId` 内嵌 `:vN:` 片段 + 建局回显 `seed`，配对关系可离线还原刷榜 | **确认存在**。实测建局响应 `id` 形如 `<gameId>:v3:0`、`<gameId>:v5:1`… 且响应回显 `seed`，客户端可不翻牌还原全部配对。评审已判定「设计风险表将刷分列为本期接受项」，**不阻断**。 |
-| LOW-2 内存存储，进程重启丢数据 | 已知接受项（设计偏差已声明）。 |
-| LOW-3 fastify 4.x 传递依赖 2 个 high 漏洞 | 已知接受项（`implementation.md` 已如实标注）。 |
+| LOW-1 `loadProgress` 恢复 `history` 未校验 `prevValue` | **确认仍存在**（`public/index.html` 512–515 行仅校验 `index`/`prevNotes`，未校验 `prevValue`）。影响仅限手工篡改 localStorage 的本地场景，下次刷新由 `board` 整体 0–9 校验丢弃自愈，**不阻断** |
+| LOW-2 暂停态数字键盘未禁用 | **确认仍存在**（`setValue`/`erase` 有 `state.paused` 守卫，点击为空操作，无功能影响）。纯 UX 观感，**不阻断** |
 
-## 6. 未验证范围 / 限制
+## 7. 未验证范围 / 限制
 
-- 未验证多实例水平扩展下限流行为（内存桶，单进程内有效，为已声明限制）。
-- 未验证真实 SQLite 数据层（实现改用内存适配器，属已声明设计偏差）。
-- 未验证浏览器前端（本期交付为后端服务与 API，无前端产物）。
+- 未验证多实例水平扩展下限流行为（内存桶单进程内有效，既有已声明限制）。
+- 未验证真实 SQLite 数据层（记忆卡片既有实现用内存适配器，属已声明设计偏差；数独为无状态纯函数，不落库）。
 - 未执行 `npm audit fix --force`（会引入 fastify 5 破坏性升级，超出「仅修复失败项」策略）。
+- 数独后端端点无状态、不触碰 `InMemoryDatabase`；`Database` 接口与记忆卡片既有端点零变更，无破坏变更。
 
-## 7. 结论
+## 8. 结论
 
-构建（exit 0）、测试（25/25）与端到端全链路（16 项场景）均真实通过；上游评审列出的残留缺陷 MEDIUM-1 / LOW-2 / LOW-3 均已确认且不构成阻断（设计已接受「刷分」风险，LOW 项已声明）。未发现新的失败项，无需返工。
+构建（exit 0）、测试（42/42）、端点 smoke（7 项）、唯一解回归（6000 次 seed，零 fallback/越界/多解）与真实浏览器前端走查（AC-11~AC-21）均真实通过；上游评审列出的 2 项残留 LOW-1/LOW-2 均已确认存在且不构成阻断。未发现新的失败项，无需返工。
 
 **终态：pass**。

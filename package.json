@@ -6,7 +6,7 @@
   "main": "dist/src/main.js",
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "npm run build && node --test dist/test/app.test.js",
+    "test": "npm run build && node --test dist/test/",
     "start": "node dist/src/main.js"
   },
   "engines": {
