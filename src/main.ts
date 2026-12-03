@@ -14,6 +14,7 @@ import {
   durationMs,
 } from './game.js';
 import {
+  assertBoard,
   assertCardId,
   assertDifficulty,
   assertGameId,
@@ -21,6 +22,7 @@ import {
   parseLimit,
   parseSeed,
 } from './validation.js';
+import { generatePuzzle, validate } from './sudoku.js';
 import { requestIdHook, setErrorHandler, rateLimit } from './middleware.js';
 import { Card, Database } from './types.js';
 
@@ -194,6 +196,33 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
 
     const entries = db.getLeaderboard(query.difficulty, limit);
     return reply.send({ difficulty: query.difficulty, entries });
+  });
+
+  // 数独：生成题目（无状态，不落库）
+  app.post('/api/v1/sudoku/puzzles', async (req, reply) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    assertDifficulty(body.difficulty);
+    const difficulty = body.difficulty as 'easy' | 'medium' | 'hard';
+    const seed = parseSeed(body.seed) ?? Math.floor(Math.random() * 0x7fffffff);
+
+    const puzzle = generatePuzzle(difficulty, seed);
+    return reply.status(201).send({
+      puzzleId: randomUUID(),
+      difficulty,
+      seed: puzzle.seed,
+      clues: puzzle.clues,
+      board: puzzle.board,
+      solution: puzzle.solution,
+    });
+  });
+
+  // 数独：校验完整盘面（是否为合法完整数独解）
+  app.post('/api/v1/sudoku/validate', async (req, reply) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    assertBoard(body.board);
+
+    const result = validate(body.board);
+    return reply.send(result);
   });
 
   registerStatic(app);

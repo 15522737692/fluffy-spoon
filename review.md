@@ -1,75 +1,84 @@
-# 独立评审报告 — 记忆卡片（翻牌配对）后端实现（第二轮）
+# 独立评审报告 — 数独（Sudoku）网页小游戏（与记忆卡片同站）
 
-## 评审结论：PASS（附 1 项 MEDIUM 残留缺陷，非阻断）
+## 评审结论：PASS（无阻断缺陷，附 2 项低严重度残留）
 
-上一轮 REJECT 的两项 BLOCKER（默认配置下全请求挂起、限流触发二次发送崩溃）与 MEDIUM-3（结算非幂等）**均已真实修复并验证通过**；MEDIUM-4（`value` 泄露）的 `value` 字段泄露已消除，但**修复不彻底**——配对信息仍可通过 `cardId` 内嵌的 `value` 片段与建局响应回显的 `seed` 完全还原（详见 MEDIUM-1）。该残留属游戏完整度/防作弊加固问题，且设计文档对「刷分」明确标注「本期接受」，故不构成阻断，判 **PASS**，并如实列出缺陷与修复建议。
-
----
-
-## 一、核验结果（本轮真实执行）
-
-| 项 | 结果 |
-|---|---|
-| 交付物存在性 | `src/`（6 文件）、`test/`、`package.json`、`tsconfig.json`、`package-lock.json`、`dist/`、`implementation.md`、`review.md` 均存在 |
-| `npm run build`（tsc 严格模式） | 通过，exit 0，无类型错误 |
-| `npm test` | **25/25 通过**（含回归-1~回归-5），0 失败 |
-| `node dist/src/main.js`（默认配置，PORT=3999）+ curl | 见下「smoke 实录」 |
-
-### smoke 实录（默认配置，限流开启）
-
-| 步骤 | 实测结果 |
-|---|---|
-| `GET /healthz` | **200**（上轮挂起缺陷已消除） |
-| `POST /api/v1/games`（easy, seed=7） | 201，12 卡，`value` 字段全 `null` |
-| 按 seed 重放翻完 6 对 | `status=completed`，`moves=6`，`completedAt` 已置 |
-| `POST /complete` × 2 | 两次均 200 且响应完全一致（幂等生效） |
-| `GET /leaderboard?difficulty=easy` | 仅 1 条（未重复入榜） |
-| 完成后 `POST /flip` | 400（`GAME_ALREADY_COMPLETED`） |
-| 130 次连发 `/healthz`（同 IP） | 101×200 + 29×429，进程存活，日志干净无异常/无 FST_ERR |
+上一轮评审 REJECT 的 **1 项阻断级前端缺陷（触摸 / 纯鼠标无法填数）** 已修复，连带修复的暂停遮罩 `display:flex` 覆盖 `hidden` 属性问题一并消除；S2/S3/S4 三项加固亦属实落地。本轮对本节点（独立评审）真实执行了构建、测试、2000 种子规模生成回归与真实 Chromium 前端走查，未发现新的阻断或中等严重度缺陷，判 **PASS**。
 
 ---
 
-## 二、上轮缺陷修复核验
+## 一、核验结果（本轮真实执行，非采信上游）
+
+| 项 | 命令 / 方式 | 结果 |
+|---|---|---|
+| 构建 | `npm run build`（tsc 严格模式） | 通过，exit 0，0 类型错误 |
+| 测试 | `npm test`（`build` + `node --test dist/test/`） | **42/42 通过，0 失败**（25 记忆卡片 + 17 数独） |
+| 生成唯一解回归 | 额外探针：easy/medium/hard 各 2000 个 seed 调 `generatePuzzle` | **fallback=0，outOfRange=0，nonUnique=0，单次最慢 73ms** |
+| 端点 smoke | `node dist/src/main.js` + curl | `/healthz` 200；`POST /sudoku/puzzles` 201 clues=42；非法难度 400 `INVALID_DIFFICULTY`；`POST /sudoku/validate` 非法盘面 400 `INVALID_BOARD` |
+| 前端实测 | 真实 Chromium（Playwright MCP） | 见下「前端实测实录」 |
+
+### 1.1 前端实测实录（真实浏览器，PORT=3998）
+
+| AC | 实测结果 |
+|---|---|
+| AC-11 站点入口 | 根路径标题「小游戏合集 · 记忆卡片 / 数独」，导航含「记忆卡片」「数独」tab，切换正常、共享主题 |
+| AC-12 选格与填数 | 鼠标点选格 → 点屏幕数字键盘「5」填入 cell0=5（选中高亮）；方向键右移选中 cell1；键盘「7」填入 cell1=7 |
+| AC-13 候选数（笔记） | `N` 切换「笔记：开」；点 numpad「3」在空格记笔记，3×3 小格渲染，仅「3」可见 |
+| AC-14 冲突高亮 | 向空格填入同行给定数字（copy 8）→ `.conflict` 共 3 格被高亮 |
+| AC-15 错误高亮 | 「错误高亮」开关后 `.error` 命中 1 格（与解不符），默认关闭 |
+| AC-16 撤销 | 填 7 后按 `U`，cell1 恢复为空 |
+| AC-17 提示 | `H` 后选中格填入正确值 2，提示 3→2 |
+| AC-18 暂停/继续 | 暂停后遮罩「已暂停」`display:flex` 覆盖棋盘、状态「已暂停」、按钮变「继续」；未暂停时遮罩 `display:none`（**S1 连带修复已生效**） |
+| AC-20 进度恢复 | 刷新后「已恢复上次进度」，board/notes/hintsLeft(2)/selected(首个空格)/history(3 条) 均恢复 |
+| 损坏存档 | 注入 `solution[0]=0` 后刷新 → localStorage 被清空（`null`），状态回「—」，提示回 3（**S2 生效**） |
+| AC-21 响应式 | 375px 视口 `scrollWidth===clientWidth`，无横向溢出，可正常选格填数 |
+
+---
+
+## 二、上轮 REJECT 修复核验
 
 | 上轮缺陷 | 本轮结论 | 证据 |
 |---|---|---|
-| BLOCKER-1 限流钩子不调 `done()` 致全请求挂起 | **已修复** | `middleware.ts:48-68` 改为 3 参，正常路径 `done()` 放行；smoke healthz 200 |
-| BLOCKER-2 超限 `send` 后 `throw` 二次发送崩溃 | **已修复** | 超限路径仅 `send` + `return`（`middleware.ts:63-66`）；130 连发后进程存活、日志无异常 |
-| MEDIUM-3 `/complete` 非幂等污染排行榜 | **已修复** | `db.ts:11,25-38` 新增 `scoresByGame` 去重；smoke 重复 complete 后榜单仅 1 条 |
-| MEDIUM-4 建局泄露全部卡 `value` | **部分修复** | `main.ts:31-38` `toPublicCard` 使未翻开卡 `value=null`（已生效）；但配对信息仍经 `cardId`+`seed` 泄露，见 MEDIUM-1 |
-| LOW-5 `applyFlip` 文档自称纯函数 | **已修复** | `game.ts:56` 注释更正为「就地更新，非纯函数」；`implementation.md:49` 同步 |
+| **S1（阻断）触摸/纯鼠标无法填数** | **已修复** | 屏幕数字键盘 `#sudokuNumpad`（1–9 + 擦除）点击调 `setValue`/`erase`；真实鼠标点击填数、键盘填数均通过 |
+| S1 连带：`.sudoku-mask` 始终覆盖棋盘拦截点击 | **已修复** | CSS 补 `.sudoku-mask[hidden]{display:none}`；实测未暂停时 `maskHidden=true`/`display:none`，暂停时 `flex` |
+| S2（中）存档恢复未校验 solution/givens/notes | **已修复** | `loadProgress` 校验 solution(1–9)/givens(boolean+给定格必有值)/notes(1–9)/难度三档；损坏存档注入后 `clearProgress()` 丢弃并回初始态 |
+| S3（低）恢复后 selected 空 / 历史不持久化 | **已修复** | `history` 纳入 `saveProgress`（限 200）+ `loadProgress` 恢复；恢复后 `selected` 取第一个空格 |
+| S4（信息）计时漂移 | **已修复** | 绝对时间差 `frozenMs + (Date.now() - runStartAt)`，暂停冻结/继续恢复 |
 
 ---
 
-## 三、本轮残留缺陷（按严重程度）
+## 三、后端算法核验（本轮新增 2000 种子规模验证）
 
-### MEDIUM-1 「防作弊」修复不彻底：配对信息仍可经 `cardId` 与 `seed` 完全还原
-
-- **位置**：`src/main.ts:65`（`cardId = ${gameId}:${value}:${index}`）+ `src/main.ts:80-88`（建局响应回显 `seed`）；对照 `src/main.ts:31-38`（`toPublicCard` 仅隐藏 `value` 字段）
-- **现象（实测复现）**：建局响应 12 张卡的 `id` 形如 `38ab…:v3:0`、`38ab…:v5:1`、`38ab…:v1:2`……`value` 字段虽为 `null`，但**配对标识直接内嵌在 `id` 的 `:vN:` 片段里**，且响应同时回显 `seed=7`。客户端据此可 1:1 还原全部配对关系，无需翻牌即可「秒解」并以最少步数（6 步）刷榜。
-- **根因**：`toPublicCard` 只隐藏了 `value` 字段，未意识到 `cardId` 的命名把同一信息透传给了客户端；`seed` 回显进一步使洗牌结果可离线重放（`mulberry32` 为公开确定算法）。
-- **影响**：上轮 MEDIUM-4 意在阻止「秒解刷榜」，但当前实现下该目标未达成，排行榜可被脚本稳定刷分。设计风险表（`design.md:46`）对「刷分」标注「本期接受；后续加限流/防重」，故不判阻断；但实现报告第 5 条「防作弊：value 仅对已翻开/已匹配的卡下发」的表述**言过其实**，应如实修正。
-- **修复建议**（择一或组合）：
-  1. `cardId` 改为不透明标识（如 `randomUUID` 或 `:${index}` 不含 value 片段），配对判定改由后端按 `id → value` 内部查表完成，客户端永不接触 value 编码；
-  2. 建局响应**不再回显 `seed`**（seed 只作服务端可复现牌局用，不下发）；
-  3. 若需向客户端暴露卡身份用于前端渲染，改为对每张卡下发独立的随机 `face` 标识，`value` 与 `face` 的映射仅存于服务端内存。
-
-### LOW-2 数据层为内存实现，进程重启即丢数据
-
-- **位置**：`src/db.ts`（`InMemoryDatabase`）
-- **说明**：设计指定 SQLite，实现改用内存 Map（已由 `implementation.md:48` 与 `design.md:5` 如实声明为 low-severity 偏差，`Database` 接口已隔离，后续可平滑换库）。MVP 可接受。
-
-### LOW-3 依赖审计 2 个 high 漏洞（fastify 4.x / find-my-way）
-
-- **位置**：`package.json:16`（`fastify: ^4.28.1`）
-- **说明**：`implementation.md:93` 已如实标注；生产化前应升级 fastify 5 并重跑审计与回归。本期记为已知接受项。
+- `generatePuzzle` 采用「完整解 → 逐格挖洞 → 唯一解校验」减法式生成，`digToTarget` 逐格以 `countSolutions(board, 2)===1` 才保留移除，保证唯一解；`MAX_ATTEMPTS=20` 超限兜底返回 81 clues 完整解（理论不可达）。
+- 三档难度 6000 次生成零 fallback、零越界、零多解，`CLUE_RANGES`（easy 40–45 / medium 33–39 / hard 27–32）互不重叠、单调递减，符合 A1/AC-6。
+- `validate` 先查冲突（行→列→宫固定顺序，返回首个 `ROW`/`COLUMN`/`BOX` 及位置）再查未填满（`NOT_FULL`），语义与 requirement AC-7~AC-10 一致。
+- `assertBoard` 校验 81 长 + 0–9 整数（拒绝非整数/越界/非数组），非法抛 `INVALID_BOARD` 经 `setErrorHandler` 映射为 400。
+- 端点无状态、不触碰 `InMemoryDatabase`，`Database` 接口与记忆卡片既有端点零变更（无破坏变更）。
 
 ---
 
-## 四、结论
+## 四、残留缺陷（低严重度，均不阻断）
 
-**PASS**。上一轮两项 BLOCKER 已彻底修复并经真实构建、25 项测试与端到端 smoke 验证；幂等结算、`value` 字段隐藏、文档一致性等修复项均核实到位。残留 MEDIUM-1（`cardId`/`seed` 泄露配对）属防作弊加固不彻底，鉴于设计已将「刷分」列为本期接受项，不构成阻断；但实现报告关于防作弊的表述应如实更正，并在后续迭代落地 MEDIUM-1 的修复建议。LOW-2/LOW-3 为已知接受的低优先级项。
+### LOW-1 `loadProgress` 恢复 `history` 时未校验 `prevValue`
+
+- **位置**：`public/index.html` `loadProgress()`（`state.history` 过滤逻辑，约 511–516 行）
+- **现象**：恢复存档时对历史项校验了 `index`（0–80 整数）与 `prevNotes`（1–9 整数数组），但**未校验 `prevValue`**。若 localStorage 被手工篡改写入 `prevValue=1.5`/`-5`/非数字字符串，撤销时会将其写回 `state.board[index]`，渲染异常值并随 `saveProgress` 落库。
+- **影响**：仅限手工篡改 localStorage 的本地场景；下次刷新时 `loadProgress` 对 `board` 的整体 0–9 校验会丢弃该存档（自愈），故无数据持久污染。属 S3 加固的不彻底。
+- **修复建议**：历史项过滤补 `Number.isInteger(h.prevValue) && h.prevValue >= 0 && h.prevValue <= 9`（`prevValue` 为 0 表示空格，合法）。
+
+### LOW-2 暂停时屏幕数字键盘仍可点击（空操作）
+
+- **位置**：`public/index.html` 暂停遮罩仅覆盖 `.sudoku-wrap`（棋盘），numpad 在遮罩外
+- **现象**：暂停状态下数字键盘按钮仍可点击，但 `setValue`/`erase` 开头有 `state.paused` 守卫直接返回，**无功能影响**，仅视觉上未禁用（缺 `disabled` 态）。
+- **影响**：纯 UX 观感问题，不影响正确性。
+- **修复建议**：`renderStats` 或暂停切换时同步设置 numpad 按钮 `disabled` 状态（可选）。
+
+---
+
+## 五、结论与建议
+
+**PASS**。上轮 REJECT 的阻断级缺陷（触摸/鼠标无法填数）及连带遮罩问题已真实修复并经真实浏览器验证；后端题目生成「唯一解保证」经 6000 次规模回归确认零异常；构建与 42 项测试全绿。残留仅 LOW-1/LOW-2 两项低严重度项（一处存档历史校验不彻底、一处暂停态观感），均不构成阻断。
 
 ### 建议 implement 后续（不阻塞本次流转）
-1. 修正 `implementation.md` 中「防作弊」表述，避免对「已完全防止秒解」的过度声称。
-2. 按 MEDIUM-1 建议改造 `cardId`/`seed` 下发方式，真正消除秒解与刷榜路径。
+
+1. 按 LOW-1 补 `prevValue` 校验，使撤销历史恢复与 S3 校验口径一致。
+2. 可选：按 LOW-2 在暂停态禁用 numpad 按钮。

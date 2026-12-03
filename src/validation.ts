@@ -36,6 +36,18 @@ export function assertCardId(value: unknown): asserts value is string {
   assertNonEmptyString(value, 'card_id');
 }
 
+// 数独盘面：长度 81 的数组，每项为 0–9 的整数
+export function assertBoard(value: unknown): asserts value is number[] {
+  if (!Array.isArray(value) || value.length !== 81) {
+    throw new Error('INVALID_BOARD');
+  }
+  for (const cell of value) {
+    if (typeof cell !== 'number' || !Number.isInteger(cell) || cell < 0 || cell > 9) {
+      throw new Error('INVALID_BOARD');
+    }
+  }
+}
+
 // 排行榜条数上限（设计约定）
 export const LEADERBOARD_LIMIT_MAX = 50;
 export const LEADERBOARD_LIMIT_DEFAULT = 10;
